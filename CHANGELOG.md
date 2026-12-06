@@ -9,12 +9,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-
-- **Presence in the status bar**: the "clean 13h 57m" chip is now Discord-style presence. **Active 1h 12m** while you type, click or scroll, **Idle 7m** after 5 quiet minutes, **Offline 45m** after 30. Hover for the hint and, when the file has no errors, how long it has been clean. Keyboard and pointer input only; nothing is sent anywhere.
-- **Fahh Familiar 0.4.0** (the VS Code extension, renamed from Fahh Local Chat; ID and `fahhLocalChat.*` settings unchanged, so keys and settings carry over): `@` mentions (@file, @folder, @selection, @problems, fuzzy file matches), "Ask Fahh Familiar about this" in the editor menu and on `Ctrl+L`/`Cmd+L`, a real diff editor for edit approvals with Accept/Reject in its title bar, "Undo this turn", prompt history on `Up`/`Down`, a status bar item (model, mode, usage), auto-approve rules (`/permissions`), `/export` to Markdown, `/compact` and `/usage`.
-- `fahh agent --json` takes `{"command":"compact"}`, `{"command":"usage"}` and `{"command":"revert","turn":N}` between turns, lists them in the ready line's `features`, and puts usage in `turn_end`.
-
 ### Changed
 
 - The VS Code extension was **Fahh Local Chat** 0.3.0 (now Fahh Familiar 0.4.0) (`stealth-keqing.fahh-local-chat`, commands and settings `fahhLocalChat.*`), so it is not confused with Fahh Local, the agent panel inside Fahh Editor. Old `fahhLocal.*` settings are still read for one release; API keys need adding again.
@@ -76,6 +70,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The fixed **"Devin Task Execution Loop / analyzing AST"** banner shown while the agent ran (replaced by the real run-status line).
 
 ---
+
+## [0.9.1] — 2026-12-06
+
+### Added
+
+- **Presence in the status bar**: the "clean 13h 57m" chip is now Discord-style presence. **Active 1h 12m** while you type, click or scroll, **Idle 7m** after 5 quiet minutes, **Offline 45m** after 30. Hover for the hint and, when the file has no errors, how long it has been clean. Keyboard and pointer input only; nothing is sent anywhere. (#185)
+- **Fahh Familiar 0.4.0** (the VS Code extension, renamed from Fahh Local Chat; ID and `fahhLocalChat.*` settings unchanged, so keys and settings carry over): `@` mentions (@file, @folder, @selection, @problems, fuzzy file matches), "Ask Fahh Familiar about this" in the editor menu and on `Ctrl+L`/`Cmd+L`, a real diff editor for edit approvals with Accept/Reject in its title bar, "Undo this turn", prompt history on `Up`/`Down`, a status bar item (model, mode, usage), auto-approve rules (`/permissions`), `/export` to Markdown, `/compact` and `/usage`. (#184)
+- `fahh agent --json` takes `{"command":"compact"}`, `{"command":"usage"}` and `{"command":"revert","turn":N}` between turns, lists them in the ready line's `features`, and puts usage in `turn_end`. (#184)
 
 ## [0.9.0] — 2026-11-24
 

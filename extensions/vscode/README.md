@@ -15,7 +15,7 @@ folder, and asks before every edit and command (unless you pick another mode or 
   time. Keys live in VS Code's secret storage, one per provider, and reach the agent only as an
   environment variable. A key already set in your environment works too.
 - `/compact`, `/usage`, the usage counter and the agent-side undo need a fahh-agent that lists them
-  in its ready line (the Fahh Editor release after 0.9.0). With an older one they are hidden, and
+  in its ready line (Fahh Editor 0.9.1 or later). With an older one they are hidden, and
   undo restores the files you approved edits to.
 
 ## Use it
