@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpCircle, Braces, CircleX, Sparkles, TriangleAlert, Volume2, VolumeX, Zap } from "lucide-react";
+import { ArrowUpCircle, Braces, CircleX, TriangleAlert, Volume2, VolumeX, Zap } from "lucide-react";
 import { pendingUpdate, UPDATE_DISMISSED_KEY, UPDATE_EVENT, type UpdateCheck } from "../../lib/updates";
 import { openExternal } from "../../lib/browser";
 import { useEditorStore } from "../../store/editorStore";
@@ -9,9 +9,38 @@ import { useFahhStore, INTENSITIES } from "../../store/fahhStore";
 import { problemCounts, useDiagnosticsStore } from "../../store/diagnosticsStore";
 import { useFileStore } from "../../store/fileStore";
 import { DEFAULT_COMBO_WINDOW_MS, formatStreak } from "../../lib/fahhEngine";
+import { createPresenceTracker, PRESENCE_LABEL, presenceHint, type PresenceState } from "../../lib/presence";
 import { runEditorAction } from "../../lib/monacoBridge";
 
-/** Left of the status bar: problems in this file, the clean streak, the combo. */
+const presence = createPresenceTracker(Date.now()); // one tracker for the window, so a remount keeps the run
+const PRESENCE_COLOR: Record<PresenceState, string> = { active: "text-fahh-success", idle: "text-fahh-warn", offline: "text-fahh-muted" };
+
+/** Discord-style presence: Active 1h 12m, then Idle 7m, then Offline 45m, from keyboard / pointer input. */
+function PresenceChip({ now, cleanFor }: { now: number; cleanFor: number | null }) {
+  useEffect(() => {
+    let last = 0;
+    const touch = () => {
+      const t = Date.now();
+      if (t - last < 1000) return; // a mouse move fires hundreds of times a second: once a second is plenty
+      last = t;
+      presence.touch(t);
+    };
+    const events = ["keydown", "pointerdown", "wheel", "mousemove"] as const;
+    events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+    return () => events.forEach((e) => window.removeEventListener(e, touch));
+  }, []);
+  const p = presence.read(now);
+  const text = `${PRESENCE_LABEL[p.state]} ${formatStreak(now - p.since)}`;
+  const title = `${text}. ${presenceHint(p.state)}${cleanFor !== null ? ` No errors for ${formatStreak(cleanFor)}.` : ""}`;
+  return (
+    <span className={`flex items-center gap-1.5 tabular-nums ${PRESENCE_COLOR[p.state]}`} title={title} data-testid="presence" data-state={p.state}>
+      <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
+      {text}
+    </span>
+  );
+}
+
+/** Left of the status bar: problems in this file, your presence (active / idle / offline), the combo. */
 export function StatusHud() {
   const { errors: hudErrors, warnings: hudWarnings, combo, lastFahhAt, cleanSince, impact } = useFahhStore();
   const activeTab = useEditorStore((s) => s.activeTab);
@@ -51,12 +80,7 @@ export function StatusHud() {
         </span>
       </button>
 
-      {errors === 0 && cleanSince !== null && (
-        <span className="flex items-center gap-1 text-fahh-success tabular-nums" title="Time since your last error">
-          <Sparkles size={12} aria-hidden="true" />
-          clean {formatStreak(now - cleanSince)}
-        </span>
-      )}
+      <PresenceChip now={now} cleanFor={errors === 0 && cleanSince !== null ? now - cleanSince : null} />
 
       {comboLive && (
         <span key={`combo${combo}`} className="fahh-combo" title="Errors in a row">
