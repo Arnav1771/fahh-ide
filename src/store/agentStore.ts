@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import {
   agentAgents,
+  agentSkills,
   agentApprove,
   agentCompact,
   agentContext,
@@ -306,7 +307,20 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
   handleInput: async (text) => {
     const parsed = parseSlash(text);
     if (parsed === null) return get().send(text);
-    if (typeof parsed === "string") return get().dispatch({ type: "notice", level: "error", text: parsed });
+    if (typeof parsed === "string") {
+      // an unknown /word may be one of the user's skills: the agent handles it, so send it as a normal prompt
+      const root = useFileStore.getState().root;
+      const word = text.trim().slice(1).split(/\s/)[0]?.toLowerCase();
+      if (root && word) {
+        try {
+          const rep = await agentSkills(root);
+          if (rep.skills.some((k) => k.name.toLowerCase() === word)) return get().send(text);
+        } catch {
+          /* no skill list: fall through to the plain error */
+        }
+      }
+      return get().dispatch({ type: "notice", level: "error", text: parsed });
+    }
     await runSlash(
       {
         ipc: {
@@ -322,6 +336,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
           usage: agentUsage,
           exportSession: agentExport,
           agents: agentAgents,
+          skills: agentSkills,
         },
         settings: () => get().settings,
         state: () => get(),

@@ -339,6 +339,17 @@ export interface AgentsReport {
   problems: string[];
 }
 
+export interface SkillInfo {
+  name: string;
+  description: string;
+  source: string;
+}
+
+export interface SkillsReport {
+  skills: SkillInfo[];
+  problems: string[];
+}
+
 export interface AgentStartResult {
   session: string;
   turn: number;

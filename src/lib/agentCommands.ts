@@ -17,6 +17,7 @@ import type {
   AgentTurnRec,
   AgentUsage,
   AgentsReport,
+  SkillsReport,
 } from "./types";
 
 export interface Ipc {
@@ -32,6 +33,7 @@ export interface Ipc {
   usage(session: string): Promise<AgentUsage>;
   exportSession(session: string, path?: string | null): Promise<string>;
   agents(workspace: string): Promise<AgentsReport>;
+  skills(workspace: string): Promise<SkillsReport>;
 }
 
 export interface SendOpts {
@@ -306,6 +308,16 @@ export async function runSlash(api: CommandApi, cmd: ParsedSlash): Promise<void>
         if (!r) return;
         const rep = await api.ipc.agents(r);
         const lines = rep.agents.map((a) => `${a.name} [${a.source}] ${a.description} (${MODE_LABEL[a.mode]}, max ${a.max_steps} steps${a.model ? `, model ${a.model}` : ""})`);
+        for (const p of rep.problems) lines.push(`skipped: ${p}`);
+        note(lines.join("\n"));
+      });
+    case "skills":
+      return guard(async () => {
+        const r = needRoot();
+        if (!r) return;
+        const rep = await api.ipc.skills(r);
+        const lines = rep.skills.map((k) => `${k.name} [${k.source}] ${k.description}`);
+        if (!lines.length) lines.push("No skills yet. Put a folder with a SKILL.md in .fahh/skills/<name>/ (this project) or ~/.fahh/skills/<name>/ (every project).");
         for (const p of rep.problems) lines.push(`skipped: ${p}`);
         note(lines.join("\n"));
       });

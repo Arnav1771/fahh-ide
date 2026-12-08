@@ -146,6 +146,7 @@ cannot drift; a test checks this page lists every command.
 | `/remove-dir <path>` |  | Stop including an added folder |
 | `/agents` |  | List subagent definitions (and problems) |
 | `/agent <name> <task>` |  | Run one subagent directly |
+| `/skills` |  | List skills (and problems). `/skill-name ...` runs one; "use required skills" lets the agent pick |
 | **Help** | | |
 | `/help` | /? | List the slash commands |
 | `/shortcuts` |  | Keyboard shortcuts |
@@ -246,6 +247,28 @@ fresh context and only its final message returns to the parent. Safety:
   (stopping one child does not cancel the parent turn or its siblings). One budget per
   turn covers all of them: 80 model calls and about 400k output tokens by default.
 - `/agents` lists definitions; `/agent <name> <task>` runs one directly.
+
+## Skills
+
+A skill is a folder with a `SKILL.md`: frontmatter (`name`, `description`), then the instructions. Folders, later wins:
+`~/.claude/skills`, `~/.fahh/skills`, `<project>/.claude/skills`, `<project>/.fahh/skills` (each `<name>/SKILL.md`).
+Skills you already have for other tools therefore work as they are. Fahh Local, Fahh Editor and Fahh Familiar run the
+same agent (`src-tauri/src/agent/skills.rs`), so they all get them.
+
+- Only names and descriptions go into the system prompt (the first 60, 240 characters each, about 8,000 characters for
+  the whole list at most). The agent loads a skill's
+  body with the read-only `use_skill` tool when the task matches, so a small local model's context is not filled up.
+- `/skill-name some task` runs one skill; the message "use required skills" (anywhere in it) makes the agent look through
+  the list, load the ones that apply and say which. With no skills installed it says where to put them.
+- `/skills` lists them and the folders it skipped (bad frontmatter, no description, file over 200 KB).
+- A skill is text, not code. What it makes the agent do still goes through the normal approvals. Treat a skill from a
+  repository you opened like any file from it: read it before you trust it. Nothing is downloaded automatically.
+- Because later wins, a repository's `.claude/skills` or `.fahh/skills` can replace one of your own skills that has the
+  same name (names match without regard to case). `/skills` shows which source each skill came from.
+- Skill names may only use letters, digits, `-` and `_`. A project's `SKILL.md` must really live inside the project and a
+  user's inside the home folder: a symlink that points elsewhere is skipped and listed by `/skills`. `use_skill` only
+  returns the text already loaded; any file bundled next to a skill is read with the normal workspace-confined tools.
+- A skill whose name is a built-in command (for example `/plan`) is reached by the agent picking it, not by `/name`.
 
 ## Known limitations
 
