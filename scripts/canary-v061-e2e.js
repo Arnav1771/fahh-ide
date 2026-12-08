@@ -4,7 +4,9 @@ import path from "node:path";
 import { chromium } from "playwright";
 
 const DIST_DIR = path.resolve("dist");
-const EVIDENCE_DIR = path.resolve("C:/Users/arnav.STEALTH/.gemini/antigravity-cli/brain/916ed291-7187-4631-8732-97d7f2a2ec25/canary_v061");
+// Output folder: set CANARY_OUT to choose it, otherwise ./canary-out in the current directory.
+const CANARY_OUT = path.resolve(process.env.CANARY_OUT || "canary-out");
+const EVIDENCE_DIR = path.join(CANARY_OUT, "canary_v061");
 
 if (!fs.existsSync(EVIDENCE_DIR)) {
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
@@ -56,7 +58,7 @@ function startServer(port = 5188) {
 }
 
 function generateHtmlReport(results) {
-  const reportPath = path.resolve("C:/Users/arnav.STEALTH/.gemini/antigravity-cli/brain/916ed291-7187-4631-8732-97d7f2a2ec25/canary_v061_report.html");
+  const reportPath = path.join(CANARY_OUT, "canary_v061_report.html");
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>

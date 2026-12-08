@@ -1,7 +1,7 @@
 # Fahh Editor v0.3.0 — Canary Verification Report
 
 **Date:** 2026-06-28  
-**Tester:** Claude Code (Canary harness)  
+**Tester:** Canary harness (automated)  
 **Build:** v0.3.0 (CI building — source verified via Vite dev server)  
 **Score: 17/17 — ALL TESTS PASS**
 

@@ -1,7 +1,7 @@
 # Deep Research: Next-Gen AI IDE Architectures & Implementation in Fahh Editor
 
 **Document:** `IMP_DOCS/DEEP_RESEARCH_CURSOR_DEVIN_ZED_CATE.md`  
-**Author:** Antigravity AI & Arnav Bhargava  
+**Author:** Arnav Bhargava  
 **Target:** Fahh Editor v0.6.0 Architecture & Multi-Agent Developer Ecosystem  
 **Date:** October 2026  
 
