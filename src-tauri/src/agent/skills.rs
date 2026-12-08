@@ -145,6 +145,10 @@ fn read_skill(dir: &Path, source: &str, confine: Option<&Path>) -> Result<SkillD
         // read the path that was checked, not the link again (it could be swapped in between)
         file = real;
     }
+    // refuse a FIFO/device before opening it: File::open on a FIFO blocks forever and would hang every agent turn
+    if !std::fs::metadata(&file).map_err(|e| e.to_string())?.is_file() {
+        return Err("SKILL.md is not a file".into());
+    }
     // one open handle for the checks and the read, so the size checked is the size of the file read
     let f = std::fs::File::open(&file).map_err(|e| e.to_string())?;
     let meta = f.metadata().map_err(|e| e.to_string())?;
@@ -375,6 +379,20 @@ mod tests {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_skill_file_is_refused_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join("evil");
+        std::fs::create_dir_all(&skill).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(skill.join("SKILL.md")).status().unwrap().success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sk = skill.clone();
+        std::thread::spawn(move || { let _ = tx.send(read_skill(&sk, "project", None)); });
+        let r = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("read_skill hung on a FIFO");
+        assert!(r.is_err());
     }
 
     #[test]
