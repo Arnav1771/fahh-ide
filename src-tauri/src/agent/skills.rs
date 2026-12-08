@@ -387,7 +387,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let skill = dir.path().join("evil");
         std::fs::create_dir_all(&skill).unwrap();
-        assert!(std::process::Command::new("mkfifo").arg(skill.join("SKILL.md")).status().unwrap().success());
+        let path = std::ffi::CString::new(skill.join("SKILL.md").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         let (tx, rx) = std::sync::mpsc::channel();
         let sk = skill.clone();
         std::thread::spawn(move || { let _ = tx.send(read_skill(&sk, "project", None)); });
