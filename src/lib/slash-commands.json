@@ -32,6 +32,7 @@
   { "name": "remove-dir", "aliases": [], "group": "Workspace", "icon": "FolderMinus", "desc": "Stop including an added folder", "args": "<path>" },
   { "name": "agents", "aliases": [], "group": "Workspace", "icon": "Users", "desc": "List subagent definitions (and problems)", "args": null },
   { "name": "agent", "aliases": [], "group": "Workspace", "icon": "Bot", "desc": "Run one subagent directly", "args": "<name> <task>" },
+  { "name": "skills", "aliases": [], "group": "Workspace", "icon": "Sparkles", "desc": "List skills (and problems). /skill-name runs one; \"use required skills\" picks for you", "args": null },
   { "name": "help", "aliases": ["?"], "group": "Help", "icon": "CircleHelp", "desc": "List the slash commands", "args": null },
   { "name": "shortcuts", "aliases": [], "group": "Help", "icon": "Keyboard", "desc": "Keyboard shortcuts", "args": null },
   { "name": "config", "aliases": [], "group": "Help", "icon": "Settings", "desc": "Show the current settings (never the key)", "args": null }

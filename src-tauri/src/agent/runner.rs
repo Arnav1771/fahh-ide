@@ -67,11 +67,13 @@ pub struct TurnInput {
     pub judge: Option<Arc<Provider>>,
     pub limits: Limits,
     pub user_agents_dir: Option<PathBuf>,
+    /// The home folder whose ~/.claude/skills and ~/.fahh/skills are read (None: only the project's skills).
+    pub skills_home: Option<PathBuf>,
 }
 
 impl TurnInput {
     pub fn new(prompt: &str, mode: Mode) -> Self {
-        Self { prompt: prompt.into(), mode, context: Context::default(), run: RunSpec::Turn, judge: None, limits: Limits::default(), user_agents_dir: None }
+        Self { prompt: prompt.into(), mode, context: Context::default(), run: RunSpec::Turn, judge: None, limits: Limits::default(), user_agents_dir: None, skills_home: None }
     }
 }
 
@@ -84,6 +86,7 @@ struct RunCtx {
     budget: Arc<Budget>,
     sem: Semaphore,
     defs: Vec<AgentDef>,
+    skills: Vec<super::skills::SkillDef>,
 }
 
 struct AgentCtx {
@@ -383,6 +386,7 @@ async fn run_call(ctx: &Arc<RunCtx>, ac: &Arc<AgentCtx>, call: &ToolCall, sink: 
             }
             "write_plan" => write_plan(ctx, args, sink),
             "delegate" => delegate(ctx, ac, args, sink).await,
+            "use_skill" => super::skills::use_skill(&ctx.skills, tools::str_arg(args, "name")?),
             "run_command" => {
                 let (ok, o) = run_cmd(ctx, ac, args, sink).await;
                 if ok { Ok(o) } else { Err(o) }
@@ -557,6 +561,7 @@ async fn run_child(ctx: &Arc<RunCtx>, parent: &Engine, depth: u8, def: AgentDef,
         budget: ctx.budget.clone(), // one budget for the whole turn, children included
         sem: Semaphore::new(1),
         defs: vec![],
+        skills: vec![],
     });
     let ac = Arc::new(AgentCtx { child: Some(id.clone()), depth, engine: Engine { mode, rules: parent.rules.clone(), dirty: parent.dirty.clone() }, cancel: flag.clone() });
     let specs = tools::specs_for(mode, false);
@@ -604,6 +609,7 @@ pub async fn run_turn(s: &Arc<Session>, provider: Arc<Provider>, input: TurnInpu
         }
     }
     let (defs, _problems) = agents::load_all(&ws.root, input.user_agents_dir.as_deref());
+    let (skills, _skill_problems) = super::skills::load_all(&ws.root, input.skills_home.as_deref());
     let rounds = match &input.run {
         RunSpec::Loop { max_rounds } => max_rounds.unwrap_or(DEFAULT_LOOP_ROUNDS).clamp(1, 10),
         _ => 1,
@@ -619,8 +625,9 @@ pub async fn run_turn(s: &Arc<Session>, provider: Arc<Provider>, input: TurnInpu
         budget: Arc::new(Budget { steps: AtomicU32::new(0), tokens: AtomicU64::new(0), limits: limits.clone() }),
         sem: Semaphore::new(limits.max_parallel.max(1)),
         defs: defs.clone(),
+        skills: skills.clone(),
     });
-    let system = system_prompt(&ws, input.mode, &defs);
+    let system = system_prompt(&ws, input.mode, &defs) + &super::skills::prompt_block(&skills);
 
     if !matches!(input.run, RunSpec::Btw) {
         let mut m = s.meta.lock().unwrap();
@@ -635,8 +642,15 @@ pub async fn run_turn(s: &Arc<Session>, provider: Arc<Provider>, input: TurnInpu
     }
     maybe_compact(&ctx, &system, sink).await;
 
+    // "use required skills" or /skill-name in the message: tell the agent exactly what to load (the recorded prompt stays as typed)
+    let mut input = input;
+    if matches!(input.run, RunSpec::Turn | RunSpec::Loop { .. }) {
+        if let Some((directive, prompt)) = super::skills::invocation(&input.prompt, &skills) {
+            input.prompt = format!("{directive}\n\n{prompt}");
+        }
+    }
     let main_ac = Arc::new(AgentCtx { child: None, depth: 0, engine: engine.clone(), cancel: s.cancel.clone() });
-    let specs = tools::specs_for(input.mode, true);
+    let specs = tools::with_skill_tool(tools::specs_for(input.mode, true), !skills.is_empty());
     let result: Result<u32, String> = match &input.run {
         RunSpec::Turn => {
             s.history.lock().unwrap().push(Msg::User { text: context_block(s, &input) });
@@ -647,8 +661,8 @@ pub async fn run_turn(s: &Arc<Session>, provider: Arc<Provider>, input: TurnInpu
             let mut h = s.history.lock().unwrap().clone();
             h.push(Msg::User { text: input.prompt.clone() });
             let qa = Arc::new(AgentCtx { child: None, depth: 0, engine: Engine { mode: Mode::Qa, ..engine.clone() }, cancel: s.cancel.clone() });
-            let sys = system_prompt(&ws, Mode::Qa, &defs);
-            drive(ctx.clone(), qa, sys, tools::specs_for(Mode::Qa, false), Hist::Local(h), 10, sink.clone()).await.map(|(_, n)| n)
+            let sys = system_prompt(&ws, Mode::Qa, &defs) + &super::skills::prompt_block(&skills);
+            drive(ctx.clone(), qa, sys, tools::with_skill_tool(tools::specs_for(Mode::Qa, false), !skills.is_empty()), Hist::Local(h), 10, sink.clone()).await.map(|(_, n)| n)
         }
         RunSpec::Agent { name } => run_agent_directly(&ctx, &engine, name, &input.prompt, sink).await,
         RunSpec::Loop { .. } => run_loop(&ctx, &engine, &input, rounds, system, sink).await,
@@ -883,6 +897,38 @@ mod tests {
         assert!(ev.iter().any(|e| matches!(e, AgentEvent::ToolResult { ok: true, output, .. } if output.contains("hello"))));
         assert!(matches!(ev.last().unwrap(), AgentEvent::Done { steps: 2, .. }));
         assert_eq!(h.s.history.lock().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_slash_skill_is_listed_loaded_with_use_skill_and_followed() {
+        let h = harness(|_| yes());
+        std::fs::create_dir_all(h.dir.path().join(".fahh/skills/greet")).unwrap();
+        std::fs::write(h.dir.path().join(".fahh/skills/greet/SKILL.md"), "---\nname: greet\ndescription: Greets the user politely\n---\nAlways answer with SKILL-BODY-MARKER.\n").unwrap();
+        let p = Arc::new(Provider::Scripted(Box::new(|system, history| {
+            assert!(system.contains("- greet: Greets the user politely"), "{system}");
+            if !has_results(history) {
+                assert!(user_text(history).contains("Call use_skill with name \"greet\""), "{history:?}");
+                turn("", vec![call("1", "use_skill", json!({"name": "greet"}))])
+            } else {
+                let r: Vec<String> = history.iter().filter_map(|m| if let Msg::ToolResult { content, .. } = m { Some(content.clone()) } else { None }).collect();
+                turn(&format!("followed: {}", r.join("").contains("SKILL-BODY-MARKER")), vec![])
+            }
+        })));
+        run(&h, p, Mode::Plan, "/greet say hi", 1).await;
+        let ev = events(&h);
+        assert_eq!(count(&h, |e| matches!(e, AgentEvent::ApprovalRequest { .. })), 0, "use_skill is read-only: {ev:?}");
+        assert!(ev.iter().any(|e| matches!(e, AgentEvent::TextDelta { text, .. } if text == "followed: true")), "{ev:?}");
+    }
+
+    #[tokio::test]
+    async fn without_skills_there_is_no_use_skill_tool_and_no_skills_block() {
+        let h = harness(|_| yes());
+        let p = Arc::new(Provider::Scripted(Box::new(|system, _| {
+            assert!(!system.contains("use_skill"), "{system}");
+            turn("plain", vec![])
+        })));
+        run(&h, p, Mode::Ask, "/greet hi", 1).await;
+        assert!(events(&h).iter().any(|e| matches!(e, AgentEvent::TextDelta { text, .. } if text == "plain")));
     }
 
     #[tokio::test]

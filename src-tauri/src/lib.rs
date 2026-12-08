@@ -158,6 +158,7 @@ pub fn run() {
             agent::agent_usage,
             agent::agent_export,
             agent::agent_agents,
+            agent::agent_skills,
             agent::agent_revert_turn,
             agent::agent_revert_file,
             agent::agent_turn_diff,

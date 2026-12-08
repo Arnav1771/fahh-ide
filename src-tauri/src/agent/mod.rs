@@ -13,6 +13,7 @@ pub mod context;
 pub mod perm;
 pub mod provider;
 pub mod runner;
+pub mod skills;
 pub mod slash;
 pub mod store;
 pub mod tools;
@@ -395,6 +396,7 @@ pub async fn agent_start(app: AppHandle, state: State<'_, AgentState>, params: S
     input.judge = params.judge.map(|j| Arc::new(Provider::Http(j)));
     input.limits = params.limits.unwrap_or_default();
     input.user_agents_dir = agents::user_dir();
+    input.skills_home = dirs::home_dir();
     let s2 = session.clone();
     tauri::async_runtime::spawn(async move {
         run_turn(&s2, provider, input, turn, &sink).await;
@@ -598,6 +600,12 @@ pub struct AgentsReport {
 #[tauri::command]
 pub fn agent_agents(workspace: String) -> Result<AgentsReport, String> {
     Ok(agents_report(&Workspace::new(&workspace)?.root, agents::user_dir().as_deref()))
+}
+
+/// The skills the agent would see in this workspace (project and user folders), and the folders it skipped.
+#[tauri::command]
+pub fn agent_skills(workspace: String) -> Result<skills::SkillsReport, String> {
+    Ok(skills::report(&Workspace::new(&workspace)?.root, dirs::home_dir().as_deref()))
 }
 
 pub fn agents_report(root: &std::path::Path, user_dir: Option<&std::path::Path>) -> AgentsReport {

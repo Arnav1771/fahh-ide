@@ -29,6 +29,10 @@ function setup(over: Partial<AgentSettings> = {}, session: string | null = "s1",
     context: vi.fn(async () => ({ used: 5000, window: 128000, percent: 3, messages: 7 })),
     usage: vi.fn(async () => ({ model_calls: 3, tool_calls: 2, tokens_in: 900, tokens_out: 100 })),
     exportSession: vi.fn(async () => "wrote .fahh/exports/s1.md"),
+    skills: vi.fn(async () => ({
+      skills: [{ name: "review", description: "Reviews a diff", source: "project (.fahh)" }],
+      problems: ["project (.fahh)/broken: missing frontmatter"],
+    })),
     agents: vi.fn(async () => ({
       agents: [{ name: "explore", description: "Read-only", model: null, mode: "qa" as const, source: "builtin", max_steps: 12 }],
       problems: ["project/broken.md: missing frontmatter"],
@@ -234,6 +238,13 @@ describe("context, usage, workspace, help", () => {
     await t.run("/agents");
     expect(t.notices().at(-1)).toContain("explore [builtin] Read-only (ask (read-only), max 12 steps)");
     expect(t.notices().at(-1)).toContain("skipped: project/broken.md: missing frontmatter");
+  });
+
+  it("/skills lists skills with their source and the folders that were skipped", async () => {
+    const t = setup();
+    await t.run("/skills");
+    expect(t.notices().at(-1)).toContain("review [project (.fahh)] Reviews a diff");
+    expect(t.notices().at(-1)).toContain("skipped: project (.fahh)/broken: missing frontmatter");
   });
 
   it("/config never prints the key", async () => {

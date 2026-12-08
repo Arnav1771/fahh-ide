@@ -18,6 +18,7 @@ import type {
   AgentTurnRec,
   AgentUsage,
   AgentsReport,
+  SkillsReport,
 } from "./types";
 
 export const agentStart = (params: AgentStartParams) => invoke<AgentStartResult>("agent_start", { params });
@@ -49,6 +50,7 @@ export const agentContext = (session: string, model: string) => invoke<AgentCont
 export const agentUsage = (session: string) => invoke<AgentUsage>("agent_usage", { session });
 export const agentExport = (session: string, path?: string | null) => invoke<string>("agent_export", { session, path: path ?? null });
 export const agentAgents = (workspace: string) => invoke<AgentsReport>("agent_agents", { workspace });
+export const agentSkills = (workspace: string) => invoke<SkillsReport>("agent_skills", { workspace });
 
 /** One plain completion (no tools): text deltas arrive on `listenGenerate`; resolves to the whole reply. */
 export const agentGenerate = (id: string, provider: AgentProviderConfig, system: string, prompt: string) =>
