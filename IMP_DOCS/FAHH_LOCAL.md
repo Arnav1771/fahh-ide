@@ -258,16 +258,37 @@ same agent (`src-tauri/src/agent/skills.rs`), so they all get them.
 - Only names and descriptions go into the system prompt (the first 60, 240 characters each, about 8,000 characters for
   the whole list at most). The agent loads a skill's
   body with the read-only `use_skill` tool when the task matches, so a small local model's context is not filled up.
+  A body longer than 20,000 characters is cut there (the agent sees a truncation note).
 - `/skill-name some task` runs one skill; the message "use required skills" (anywhere in it) makes the agent look through
-  the list, load the ones that apply and say which. With no skills installed it says where to put them.
-- `/skills` lists them and the folders it skipped (bad frontmatter, no description, file over 200 KB).
+  the list, load the ones that apply and say which. With no skills installed it says where to put them. The phrase does
+  not count when negated ("don't use skills", "do not use the skills", "never use my skills") or when it runs into a
+  longer word ("use skillsets").
+- `/skills` lists them and the folders it skipped (bad frontmatter, no description, file over 200 KB), one line each
+  starting with `skipped:`.
 - A skill is text, not code. What it makes the agent do still goes through the normal approvals. Treat a skill from a
   repository you opened like any file from it: read it before you trust it. Nothing is downloaded automatically.
 - Because later wins, a repository's `.claude/skills` or `.fahh/skills` can replace one of your own skills that has the
-  same name (names match without regard to case). `/skills` shows which source each skill came from.
+  same name (names match without regard to case). That is never silent: `/skills` (terminal and panel) prints
+  ``project skill `X` replaces your user skill `x` (project (.fahh) over user (.claude))``, and every skill that came
+  from the project is marked `(project)` in the agent's Skills list and in the header of what `use_skill` returns, so
+  the agent also knows the repository wrote it. A project skill replacing another project skill, or a user skill
+  another user skill, is not reported.
+- At most 500 skill folders are read from each of the four folders (in name order); the rest are reported by `/skills`
+  as ``skipped: <source>: only the first 500 skill folders are read; N more were not``. Only the first 50,000 entries
+  of one folder are looked at at all. Names are matched with a lookup table, so loading stays fast with many skills.
+- Some folders are passed over without a line in `/skills`: a folder with no `SKILL.md`, a skills folder that cannot be
+  listed (permission denied), a skill folder that cannot be entered (permission denied: its `SKILL.md` is not seen),
+  and a symlink loop (it never resolves to a folder). A missing `~/.claude/skills` or `.fahh/skills` is simply empty.
+  A `SKILL.md` that is there but cannot be read is reported.
+- Control characters (ESC, carriage return, NUL, U+009B and the rest) in a skill's name, description, folder name and
+  bundled file names are replaced with U+FFFD when the skill is read, so a `SKILL.md` or a folder name cannot change
+  the terminal title, colour the output or use `\r` to print a fake source over the real one, and nothing raw reaches
+  the system prompt. In the body only line breaks and tabs are kept.
 - Skill names may only use letters, digits, `-` and `_`. A project's `SKILL.md` must really live inside the project and a
-  user's inside the home folder: a symlink that points elsewhere is skipped and listed by `/skills`. `use_skill` only
-  returns the text already loaded; any file bundled next to a skill is read with the normal workspace-confined tools.
+  user's inside the home folder: a symlink that points elsewhere is skipped and listed by `/skills`. The file is then
+  read from the resolved path that was checked (not through the link again), and its size is checked on the same open
+  file. `use_skill` only returns the text already loaded; any file bundled next to a skill is read with the normal
+  workspace-confined tools. If the agent asks for a skill that does not exist, the error names at most 30 skills.
 - A skill whose name is a built-in command (for example `/plan`) is reached by the agent picking it, not by `/name`.
 
 ## Known limitations

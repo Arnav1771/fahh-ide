@@ -737,8 +737,9 @@ impl Repl {
                 for s in &r.skills {
                     println!("  {:<20} [{}] {}", s.name, s.source, s.description);
                 }
+                // each line says what happened: "skipped: <folder>: why" or "project skill ... replaces your user skill ..."
                 for p in &r.problems {
-                    println!("  skipped: {p}");
+                    println!("  {p}");
                 }
             }
             other => println!("/{other} is not available in the terminal"),
