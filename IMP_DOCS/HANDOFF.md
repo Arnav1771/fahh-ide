@@ -136,7 +136,6 @@ fahh-ide/
 ├── vite.config.ts              ← Port 1420, Tauri env vars
 ├── tsconfig.json               ← strict, no-any, ESNext
 ├── tailwind.config.ts          ← fahh.* Catppuccin Mocha color tokens
-└── CLAUDE.md                   ← Original AI agent spec (source of truth for feature intent)
 ```
 
 ---
@@ -192,7 +191,7 @@ First run: ~23 minutes (Tauri CLI + app compile). Subsequent runs: ~2-3 minutes 
 
 ---
 
-## Critical rules (from CLAUDE.md)
+## Critical rules
 
 1. **Never rename `fahh.mp3`** — 4 h's, lives at `src-tauri/assets/fahh.mp3`
 2. **Never remove the SFX** — it is a core feature

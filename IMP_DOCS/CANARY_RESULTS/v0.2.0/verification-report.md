@@ -1,7 +1,7 @@
 # Fahh Editor v0.2.0 — Canary Verification Report
 
 **Date:** 2026-06-28  
-**Tester:** Claude Code (Canary harness)  
+**Tester:** Canary harness (automated)  
 **Build:** v0.2.0 Windows installer (`Fahh.Editor_0.2.0_x64-setup.exe`)  
 **Install path:** `C:\Users\...\AppData\Local\Fahh Editor\fahh-editor.exe` (14MB)  
 **Method:** Native process monitoring + Playwright UI verification against Vite dev server  

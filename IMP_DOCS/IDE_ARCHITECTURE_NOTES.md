@@ -3,7 +3,7 @@
 # How Next-Gen AI IDEs Are Built: Cursor, Windsurf & Fahh Editor
 
 **Document version:** v1.0.0  
-**Author:** Antigravity AI & Arnav Bhargava  
+**Author:** Arnav Bhargava  
 **Target:** Fahh Editor & Multi-Agent Developer Ecosystem  
 
 ---

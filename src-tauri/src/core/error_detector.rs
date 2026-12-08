@@ -36,7 +36,7 @@ impl ErrorDetector {
 
 impl Default for ErrorDetector {
     fn default() -> Self {
-        // 3-second cooldown, matching the documented default in CLAUDE.md.
+        // 3-second cooldown, matching the documented default in docs/FAHH_SFX.md.
         Self::new(3)
     }
 }
