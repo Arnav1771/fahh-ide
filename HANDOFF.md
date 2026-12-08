@@ -23,8 +23,6 @@ Bootstrap Fahh Editor from a docs-only repository into a running Phase 1 applica
 
 | File | Notes |
 |------|-------|
-| `CLAUDE.md` | Primary spec — architecture, coding rules, Fahh SFX requirement |
-| `COPILOT_PROMPT.md` | Phase 1 deliverable list (the agent task brief) |
 | `docs/ARCHITECTURE.md` | Tech stack, IPC model, layer diagram |
 | `docs/FAHH_SFX.md` | SFX data flow spec, cooldown logic, trigger spec |
 | `docs/INSTALLER.md` | Optional tools spec (n8n, browser-use, Flowise, gh, claude) |

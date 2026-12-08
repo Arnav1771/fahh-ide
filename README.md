@@ -287,11 +287,9 @@ Stored at `~/.fahh/config.json`, auto-created on first run:
 | [IMP_DOCS/HANDOFF.md](IMP_DOCS/HANDOFF.md) | Full project state, what works, next steps |
 | [IMP_DOCS/TECH_SPEC.md](IMP_DOCS/TECH_SPEC.md) | Architecture, all Tauri commands, data flows |
 | [IMP_DOCS/PROMPT_TRAIL.md](IMP_DOCS/PROMPT_TRAIL.md) | Every decision and lesson from the build session |
-| [IMP_DOCS/STARTER_PROMPT.md](IMP_DOCS/STARTER_PROMPT.md) | Copy-paste prompt to onboard any AI model |
 | [IMP_DOCS/CANARY_RESULTS/](IMP_DOCS/CANARY_RESULTS/) | E2E verification reports (17/17 passing) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Tech stack and design decisions |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
-| [CLAUDE.md](CLAUDE.md) | Guide for AI agents working in this repo |
 
 ---
 
