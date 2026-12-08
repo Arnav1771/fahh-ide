@@ -32,3 +32,11 @@ npm-debug.log*
 
 # pnpm
 .pnpm-debug.log*
+
+# Local AI-assistant config and prompt files (kept out of the public tree)
+.claude/
+CLAUDE.md
+CLAUDE_PROMPT.md
+COPILOT_PROMPT.md
+fahh_claude_prompt.md
+STARTER_PROMPT.md

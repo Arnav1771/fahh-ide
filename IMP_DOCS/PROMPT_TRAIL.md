@@ -275,7 +275,7 @@ If all 4 build runners try to create the same GitHub Release simultaneously (whi
 - **Missing favicons** — added `favicon.svg` to the Vite app (`public/`) and all four `docs/*.html` landing pages.
 - **Broken `vercel.json`** — it referenced non-existent `src/index.html` + `src/server.rs` (`@vercel/rust`) and routed everything to a server that doesn't exist. Replaced with a valid static config serving `docs/`.
 - **Pre-existing clippy CI break** — clippy 1.97 promotes `lines().flatten()` to a hard error (`lines_filter_map_ok`). Fixed both sites in `terminal.rs` with `map_while(Result::ok)`; `cargo clippy --all-targets -- -D warnings` is green again.
-- **Doc rot** — the earlier `fahhhh.mp3`→`fahh.mp3` rename never propagated to the docs, and docs still called the MP3 a "silent 427-byte placeholder" (it is a real ~29 KB clip). Corrected across CLAUDE.md, README.md, CONTRIBUTING.md, and the living IMP_DOCS. Fixed the status-bar version drift (`v0.2.0`→`v0.3.0`).
+- **Doc rot** — the earlier `fahhhh.mp3`→`fahh.mp3` rename never propagated to the docs, and docs still called the MP3 a "silent 427-byte placeholder" (it is a real ~29 KB clip). Corrected across README.md, CONTRIBUTING.md, and the living IMP_DOCS. Fixed the status-bar version drift (`v0.2.0`→`v0.3.0`).
 
 **Tests added (were zero before):** 10 Rust unit tests in `runner.rs`, `debugger.rs`, `plugin.rs` locking the serde contracts and the plugin registry shape. Rewrote `fahh-test.mjs` into a portable 24-check Playwright suite (screenshots into the repo, correct assertions).
 
