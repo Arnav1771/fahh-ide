@@ -83,7 +83,8 @@ if (Test-Path $installerPath) {
 Write-Host @"
 
 [OK] Fahh Editor installation completed!
-You can launch Fahh Editor from your Start Menu or type 'fahh' in your terminal.
+Launch Fahh Editor from the Start menu (search for Fahh Editor).
+It is installed for your user account, by default in %LOCALAPPDATA%\Fahh Editor.
 Website: https://fahhide.duckdns.org
 Wiki Docs: https://github.com/Arnav1771/fahh-ide/wiki
 "@ -ForegroundColor Green
