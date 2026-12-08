@@ -19,7 +19,7 @@ pub struct ToolSpec {
 
 pub fn kind_of(tool: &str) -> Option<Kind> {
     Some(match tool {
-        "list_dir" | "read_file" | "search" | "get_diagnostics" => Kind::Read,
+        "list_dir" | "read_file" | "search" | "get_diagnostics" | "use_skill" => Kind::Read,
         "edit_file" | "write_file" => Kind::Edit,
         "run_command" => Kind::Run,
         "write_plan" => Kind::Plan,
@@ -47,6 +47,18 @@ pub fn specs_for(mode: Mode, allow_delegate: bool) -> Vec<ToolSpec> {
             name: "delegate",
             description: "Hand a self-contained task to a subagent (see the list in the system prompt). It works with a fresh context and returns a short result.",
             parameters: obj(json!({"agent": {"type": "string"}, "task": {"type": "string"}}), &["agent", "task"]),
+        });
+    }
+    v
+}
+
+/// `use_skill` is offered only when there are skills. It only reads, so every mode may have it.
+pub fn with_skill_tool(mut v: Vec<ToolSpec>, has_skills: bool) -> Vec<ToolSpec> {
+    if has_skills {
+        v.push(ToolSpec {
+            name: "use_skill",
+            description: "Load a skill's full instructions (see the Skills list in the system prompt). Call it before you start when the task matches a skill.",
+            parameters: obj(json!({"name": {"type": "string"}}), &["name"]),
         });
     }
     v

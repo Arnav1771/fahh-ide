@@ -197,6 +197,49 @@ fn agents_listing_reports_bad_definitions_and_agent_runs_one() {
     }
 }
 
+const GREET_SKILL: &str = "---\nname: greet\ndescription: Greets the user politely\n---\nAlways answer with SKILL-BODY-MARKER.\n";
+const USE_GREET: &str = r#"[
+ {"calls":[{"id":"1","name":"use_skill","args":{"name":"greet"}}]},
+ {"text":"greeted as the skill says"}
+]"#;
+
+#[test]
+fn skills_are_listed_and_a_slash_skill_runs_through_use_skill() {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join(".fahh/skills/greet")).unwrap();
+    std::fs::write(d.path().join(".fahh/skills/greet/SKILL.md"), GREET_SKILL).unwrap();
+    std::fs::create_dir_all(d.path().join(".fahh/skills/broken")).unwrap();
+    std::fs::write(d.path().join(".fahh/skills/broken/SKILL.md"), "no frontmatter").unwrap();
+    let s = script(d.path(), USE_GREET);
+    let (code, out, _) = run(d.path(), &s, &["--provider", "mock"], "/skills\n/greet say hi\n/nope\n/exit\n");
+    assert_eq!(code, 0, "{out}");
+    for needle in ["greet", "Greets the user politely", "skipped: project (.fahh)/broken", "> use_skill", "greeted as the skill says", "unknown command /nope"] {
+        assert!(out.contains(needle), "missing {needle:?} in {out}");
+    }
+    assert!(!out.contains("unknown command /greet"), "{out}");
+    // one-shot, machine-readable: the tool result carries the skill's body
+    let s = script(d.path(), USE_GREET);
+    let (code, out, err) = run(d.path(), &s, &["--provider", "mock", "--json"], "{\"prompt\": \"/greet say hi\"}\n");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("use_skill") && out.contains("SKILL-BODY-MARKER") && !err.contains("allow?"), "{out}{err}");
+}
+
+/// The user's own skills come from the home folder (HOME on Linux and macOS).
+#[cfg(unix)]
+#[test]
+fn user_skills_come_from_the_home_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(home.join(".claude/skills/greet")).unwrap();
+    std::fs::write(home.join(".claude/skills/greet/SKILL.md"), GREET_SKILL).unwrap();
+    let s = script(d.path(), USE_GREET);
+    let (code, out, err) = run_env(d.path(), &s, &["--provider", "mock", "--json"], "{\"prompt\": \"/greet say hi\"}\n", &[("HOME", &home)]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("SKILL-BODY-MARKER"), "{out}{err}");
+    let (_, out, _) = run_env(d.path(), &s, &["--provider", "mock"], "/skills\n/exit\n", &[("HOME", &home)]);
+    assert!(out.contains("[user (.claude)]"), "{out}");
+}
+
 #[test]
 fn loop_runs_a_review_round_and_stops_on_approval() {
     let d = tempfile::tempdir().unwrap();

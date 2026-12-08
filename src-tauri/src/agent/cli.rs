@@ -463,6 +463,7 @@ impl Repl {
         input.judge = self.judge.clone();
         input.limits = Limits::default();
         input.user_agents_dir = agents::user_dir();
+        input.skills_home = dirs::home_dir();
         let p = provider.unwrap_or_else(|| self.active());
         run_turn(&self.session, p, input, turn, &sink).await;
         let o = out.lock().unwrap();
@@ -728,6 +729,18 @@ impl Repl {
                 }
                 _ => println!("usage: /agent <name> <task>   (/agents lists them)"),
             },
+            "skills" => {
+                let r = super::skills::report(&self.ws_root, dirs::home_dir().as_deref());
+                if r.skills.is_empty() {
+                    println!("no skills yet: put a folder with a SKILL.md in .fahh/skills/<name>/ (this project) or ~/.fahh/skills/<name>/ (every project)");
+                }
+                for s in &r.skills {
+                    println!("  {:<20} [{}] {}", s.name, s.source, s.description);
+                }
+                for p in &r.problems {
+                    println!("  skipped: {p}");
+                }
+            }
             other => println!("/{other} is not available in the terminal"),
         }
         Flow::Continue
@@ -735,6 +748,11 @@ impl Repl {
 }
 
 // ─── entry points ─────────────────────────────────────────────────────────────
+
+/// `/name ...` where `name` is a skill: it goes to the agent as a prompt, not as an unknown command.
+fn is_skill_call(root: &std::path::Path, line: &str) -> bool {
+    super::skills::names_skill(&super::skills::load_all(root, dirs::home_dir().as_deref()).0, line)
+}
 
 fn fail(msg: &str) -> i32 {
     eprintln!("fahh-agent: {msg}");
@@ -894,6 +912,7 @@ pub async fn main_cli(args: Vec<String>, provider_override: Option<Provider>) ->
             Some(Ok(sl)) => {
                 repl.slash(sl).await;
             }
+            Some(Err(_)) if is_skill_call(&repl.ws_root, &p) => repl.prompt(p, repl.mode, RunSpec::Turn, quiet).await,
             Some(Err(e)) => return fail(&e),
             None => repl.prompt(p, repl.mode, RunSpec::Turn, quiet).await,
         }
@@ -910,6 +929,7 @@ pub async fn main_cli(args: Vec<String>, provider_override: Option<Provider>) ->
                         break;
                     }
                 }
+                Some(Err(_)) if is_skill_call(&repl.ws_root, &line) => repl.prompt(line, repl.mode, RunSpec::Turn, false).await,
                 Some(Err(e)) => println!("{e}"),
                 None => repl.prompt(line, repl.mode, RunSpec::Turn, false).await,
             }
