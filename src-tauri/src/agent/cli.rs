@@ -140,8 +140,20 @@ pub fn preset(name: &str) -> Option<Preset> {
     }
 }
 
+/// The folder the agent works in when `--cwd` is not given. An AppImage starts the program inside its own
+/// temporary mount (`$APPDIR/usr`), so "." would be that mount: use `$OWD`, the folder the user ran it from.
+fn default_cwd(current: Option<&std::path::Path>, owd: Option<&str>, appdir: Option<&str>) -> String {
+    if let (Some(cur), Some(owd), Some(appdir)) = (current, owd, appdir) {
+        if !owd.is_empty() && !appdir.is_empty() && cur.starts_with(appdir) {
+            return owd.to_string();
+        }
+    }
+    ".".into()
+}
+
 pub fn parse_args(args: &[String]) -> Result<Cli, String> {
-    let mut cli = Cli { cwd: ".".into(), provider: "groq".into(), ..Default::default() };
+    let cwd = default_cwd(std::env::current_dir().ok().as_deref(), std::env::var("OWD").ok().as_deref(), std::env::var("APPDIR").ok().as_deref());
+    let mut cli = Cli { cwd, provider: "groq".into(), ..Default::default() };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
@@ -545,6 +557,22 @@ impl Repl {
             "model" => {
                 if arg.is_empty() {
                     println!("model: {}{}", model_of(&self.active()), if self.using_fast { " (fast)" } else { "" });
+                    if let super::provider::Provider::Http(cfg) = &*self.active() {
+                        match super::provider::list_models(cfg).await {
+                            Ok(ids) if !ids.is_empty() => {
+                                println!("available from this provider ({}):", ids.len());
+                                for id in ids.iter().take(60) {
+                                    println!("  {id}");
+                                }
+                                if ids.len() > 60 {
+                                    println!("  ... and {} more", ids.len() - 60);
+                                }
+                                println!("switch with /model <name>");
+                            }
+                            Ok(_) => println!("the provider listed no models; use /model <name>"),
+                            Err(e) => println!("could not list models ({e}); use /model <name>"),
+                        }
+                    }
                 } else if let Some(p) = self.provider.with_model(&arg) {
                     self.provider = Arc::new(p);
                     self.using_fast = false;
@@ -1065,6 +1093,16 @@ mod tests {
         }
         let ollama = parse_args(&a(&["--provider", "ollama"])).unwrap();
         assert!(build_provider(&ollama, |k| (k == "FAHH_AGENT_MODEL").then(|| "x".to_string())).is_ok()); // no key needed
+    }
+
+    #[test]
+    fn appimage_mount_cwd_becomes_owd() {
+        use std::path::Path;
+        let m = Path::new("/tmp/.mount_fahhodKlih/usr");
+        assert_eq!(default_cwd(Some(m), Some("/home/u/proj"), Some("/tmp/.mount_fahhodKlih")), "/home/u/proj");
+        assert_eq!(default_cwd(Some(Path::new("/home/u/x")), Some("/home/u/proj"), Some("/tmp/.mount_fahhodKlih")), ".");
+        assert_eq!(default_cwd(Some(m), None, Some("/tmp/.mount_fahhodKlih")), ".");
+        assert_eq!(default_cwd(Some(m), Some("/home/u/proj"), None), ".");
     }
 
     #[test]
