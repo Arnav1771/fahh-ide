@@ -71,6 +71,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.9.2] — 2026-12-09
+
+### Added
+
+- **Agent skills** (Fahh Local, Fahh Editor and Fahh Familiar share the agent): folders with a `SKILL.md` (`name`, `description`, then instructions) are read from `~/.claude/skills`, `~/.fahh/skills`, `<project>/.claude/skills` and `<project>/.fahh/skills`, later wins. Only names and descriptions go into the system prompt; a read-only `use_skill` tool loads the body on demand. `/skill-name task` runs one skill, "use required skills" lets the agent pick, and `/skills` lists them with their source and anything skipped. (#189)
+
+### Security
+
+- **Skills hardening:** a project skill that replaces one of your own skills of the same name is always reported by `/skills` and marked `(project)`; control characters in skill names, descriptions and file names are replaced so a `SKILL.md` cannot retitle or recolour the terminal; at most 500 skill folders and 50,000 directory entries are read per source; the file is read from the path that passed the confinement check; "use required skills" no longer fires when negated. (#190)
+- Updated `serde_json` to 1.0.157 (RUSTSEC-2026-0649, -0650, -0659). (#188)
+
+### Changed
+
+- Removed AI-assistant prompt files and tool attribution lines from the public tree. (#187)
+
 ## [0.9.1] — 2026-12-06
 
 ### Added
