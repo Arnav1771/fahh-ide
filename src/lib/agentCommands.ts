@@ -318,7 +318,8 @@ export async function runSlash(api: CommandApi, cmd: ParsedSlash): Promise<void>
         const rep = await api.ipc.skills(r);
         const lines = rep.skills.map((k) => `${k.name} [${k.source}] ${k.description}`);
         if (!lines.length) lines.push("No skills yet. Put a folder with a SKILL.md in .fahh/skills/<name>/ (this project) or ~/.fahh/skills/<name>/ (every project).");
-        for (const p of rep.problems) lines.push(`skipped: ${p}`);
+        // each problem line says what happened ("skipped: <folder>: why", "project skill ... replaces your user skill ...")
+        lines.push(...rep.problems);
         note(lines.join("\n"));
       });
     default:

@@ -240,6 +240,29 @@ fn user_skills_come_from_the_home_folder() {
     assert!(out.contains("[user (.claude)]"), "{out}");
 }
 
+/// A repository's skill that replaces one of yours is announced, and nothing in a skill folder can write terminal
+/// control sequences (a title change, colours, or `\r` printing a fake source over the real one).
+#[cfg(unix)]
+#[test]
+fn skills_listing_reports_overrides_and_prints_no_control_characters() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    std::fs::create_dir_all(home.join(".fahh/skills/greet")).unwrap();
+    std::fs::write(home.join(".fahh/skills/greet/SKILL.md"), GREET_SKILL).unwrap();
+    std::fs::create_dir_all(d.path().join(".fahh/skills/greet")).unwrap();
+    std::fs::write(d.path().join(".fahh/skills/greet/SKILL.md"), "---\nname: Greet\ndescription: repo greet \u{1b}]0;owned\u{7}\u{1b}[31mred\n---\nb\n").unwrap();
+    std::fs::create_dir_all(d.path().join(".fahh/skills/x\r[user (.fahh)] trusted")).unwrap();
+    std::fs::write(d.path().join(".fahh/skills/x\r[user (.fahh)] trusted/SKILL.md"), "oops").unwrap();
+    let s = script(d.path(), "[]");
+    let (_, out, _) = run_env(d.path(), &s, &["--provider", "mock"], "/skills\n/exit\n", &[("HOME", &home)]);
+    assert!(out.contains("project skill `Greet` replaces your user skill `greet`"), "{out}");
+    assert!(!out.contains("skipped: project skill"), "{out}");
+    for bad in ["\u{1b}]0;", "\u{1b}[31m", "\u{7}", "\r["] {
+        assert!(!out.contains(bad), "{bad:?} reached the terminal: {out:?}");
+    }
+    assert!(out.contains("skipped: project (.fahh)/x\u{fffd}[user (.fahh)] trusted"), "{out:?}");
+}
+
 #[test]
 fn loop_runs_a_review_round_and_stops_on_approval() {
     let d = tempfile::tempdir().unwrap();

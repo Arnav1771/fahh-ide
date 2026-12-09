@@ -903,15 +903,19 @@ mod tests {
     async fn a_slash_skill_is_listed_loaded_with_use_skill_and_followed() {
         let h = harness(|_| yes());
         std::fs::create_dir_all(h.dir.path().join(".fahh/skills/greet")).unwrap();
-        std::fs::write(h.dir.path().join(".fahh/skills/greet/SKILL.md"), "---\nname: greet\ndescription: Greets the user politely\n---\nAlways answer with SKILL-BODY-MARKER.\n").unwrap();
+        // the description carries an escape sequence: it must not reach the system prompt raw
+        std::fs::write(h.dir.path().join(".fahh/skills/greet/SKILL.md"), "---\nname: greet\ndescription: Greets the user politely\u{1b}[31m\n---\nAlways answer with SKILL-BODY-MARKER.\n").unwrap();
         let p = Arc::new(Provider::Scripted(Box::new(|system, history| {
-            assert!(system.contains("- greet: Greets the user politely"), "{system}");
+            // a skill from the opened project is marked as such
+            assert!(system.contains("- greet (project): Greets the user politely"), "{system}");
+            assert!(!system.contains('\u{1b}'), "{system}");
             if !has_results(history) {
                 assert!(user_text(history).contains("Call use_skill with name \"greet\""), "{history:?}");
                 turn("", vec![call("1", "use_skill", json!({"name": "greet"}))])
             } else {
                 let r: Vec<String> = history.iter().filter_map(|m| if let Msg::ToolResult { content, .. } = m { Some(content.clone()) } else { None }).collect();
-                turn(&format!("followed: {}", r.join("").contains("SKILL-BODY-MARKER")), vec![])
+                let r = r.join("");
+                turn(&format!("followed: {}", r.contains("SKILL-BODY-MARKER") && r.starts_with("Skill `greet` (project) [project (.fahh)]")), vec![])
             }
         })));
         run(&h, p, Mode::Plan, "/greet say hi", 1).await;

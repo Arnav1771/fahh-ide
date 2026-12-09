@@ -31,7 +31,7 @@ function setup(over: Partial<AgentSettings> = {}, session: string | null = "s1",
     exportSession: vi.fn(async () => "wrote .fahh/exports/s1.md"),
     skills: vi.fn(async () => ({
       skills: [{ name: "review", description: "Reviews a diff", source: "project (.fahh)" }],
-      problems: ["project (.fahh)/broken: missing frontmatter"],
+      problems: ["skipped: project (.fahh)/broken: missing frontmatter", "project skill `review` replaces your user skill `Review` (project (.fahh) over user (.fahh))"],
     })),
     agents: vi.fn(async () => ({
       agents: [{ name: "explore", description: "Read-only", model: null, mode: "qa" as const, source: "builtin", max_steps: 12 }],
@@ -245,6 +245,8 @@ describe("context, usage, workspace, help", () => {
     await t.run("/skills");
     expect(t.notices().at(-1)).toContain("review [project (.fahh)] Reviews a diff");
     expect(t.notices().at(-1)).toContain("skipped: project (.fahh)/broken: missing frontmatter");
+    expect(t.notices().at(-1)).toContain("project skill `review` replaces your user skill `Review`");
+    expect(t.notices().at(-1)).not.toContain("skipped: project skill");
   });
 
   it("/config never prints the key", async () => {
