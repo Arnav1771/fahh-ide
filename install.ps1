@@ -46,7 +46,7 @@ try {
 
 if (-not $assetUrl) {
     # Fallback to direct latest release binary URL
-    $assetUrl = "https://github.com/$repo/releases/latest/download/Fahh.Editor_0.9.1_x64-setup.exe"
+    $assetUrl = "https://github.com/$repo/releases/latest/download/Fahh.Editor_0.9.2_x64-setup.exe"
 }
 
 Write-Host "Downloading Fahh Editor $version..." -ForegroundColor Green
@@ -70,6 +70,7 @@ try {
     $process = Start-Process -FilePath $installerPath -PassThru
     Write-Host "The installer wizard has been launched. Please follow the prompt to complete setup." -ForegroundColor Cyan
     $process.WaitForExit()
+    $exitCode = $process.ExitCode
 } catch {
     Write-Error "Failed to launch installer: $_"
     return
@@ -78,6 +79,11 @@ try {
 # 4. Clean up installer file
 if (Test-Path $installerPath) {
     Remove-Item $installerPath -Force -ErrorAction SilentlyContinue
+}
+
+if ($exitCode -ne 0) {
+    Write-Warning "The installer exited with code $exitCode, so Fahh Editor may not be installed. If you cancelled it, run this command again to retry. Otherwise download the installer from https://github.com/$repo/releases/latest and run it yourself."
+    return
 }
 
 Write-Host @"

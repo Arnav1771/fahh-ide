@@ -451,7 +451,7 @@ td code { font-size: .78em; }
     <a href="index.html#superpowers" class="nav-link">Features</a>
     <a href="play.html" class="nav-link">Playground</a>
     <a href="https://github.com/Arnav1771/fahh-ide" target="_blank" class="nav-link">GitHub</a>
-    <a href="index.html#download" class="nav-btn" style="background:var(--v);border-color:var(--v);color:#0a0907;font-weight:700;">Download v0.9.1</a>
+    <a href="index.html#download" class="nav-btn" style="background:var(--v);border-color:var(--v);color:#0a0907;font-weight:700;">Download v0.9.2</a>
   </div>
 </nav>
 
@@ -521,11 +521,15 @@ td code { font-size: .78em; }
       <p><strong>The fahh.mp3 filename must never change.</strong> The file lives at <code>src-tauri/assets/fahh.mp3</code> (four h's). Renaming it breaks the core feature. This is a hard rule.</p>
     </div>
     <p class="doc-p">
-      Fahh Editor is currently at <strong>v0.9.1</strong>. Features include the full editor shell: CATE Spatial Canvas 2D infinite workspace, the Fahh Local coding agent (bring your own key), native top menu bar, breadcrumbs navigation, bottom dock (Problems, Debug Console, Terminal, Run), Monaco editor with tabs and previews, integrated terminal, Git sidebar, multi-theme switcher, and cross-platform native release builds.
+      Fahh Editor is currently at <strong>v0.9.2</strong>. Features include the full editor shell: CATE Spatial Canvas 2D infinite workspace, the Fahh Local coding agent (bring your own key), native top menu bar, breadcrumbs navigation, bottom dock (Problems, Debug Console, Terminal, Run), Monaco editor with tabs and previews, integrated terminal, Git sidebar, multi-theme switcher, and cross-platform native release builds.
     </p>
     <div class="callout note">
       <span class="callout-icon">🧹</span>
       <p><strong>Removed after v0.6.3:</strong> Composer, Inline Edit, ghost-text completions, REA Code Analysis, the Ports and Output panels, the terminal "Fix with AI" button and terminal image paste. They were simulated, with no real model or data behind them. Fahh Local is the real AI feature.</p>
+    </div>
+    <div class="callout note">
+      <span class="callout-icon">🆕</span>
+      <p><strong>New in v0.9.2:</strong> agent skills. A skill is a folder with a <code>SKILL.md</code> (frontmatter with <code>name</code> and <code>description</code>, then instructions). Fahh Local, Fahh Editor and Fahh Familiar read them from <code>~/.claude/skills</code>, <code>~/.fahh/skills</code>, <code>&lt;project&gt;/.claude/skills</code> and <code>&lt;project&gt;/.fahh/skills</code>, and a later folder wins. Only names and descriptions go into the prompt; the read-only <code>use_skill</code> tool loads a body when the task matches. <code>/skill-name task</code> runs one skill, saying "use required skills" lets the agent pick, and <code>/skills</code> lists them with their source and anything skipped. A skill is text, not code: what it makes the agent do still goes through the normal approvals. A project skill that replaces one of yours is always reported and marked <code>(project)</code>, control characters are stripped from skill names, and at most 500 skill folders are read per source.</p>
     </div>
     <div class="callout note">
       <span class="callout-icon">🆕</span>
