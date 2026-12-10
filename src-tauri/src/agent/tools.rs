@@ -19,7 +19,7 @@ pub struct ToolSpec {
 
 pub fn kind_of(tool: &str) -> Option<Kind> {
     Some(match tool {
-        "list_dir" | "read_file" | "search" | "get_diagnostics" | "use_skill" => Kind::Read,
+        "list_dir" | "read_file" | "search" | "get_diagnostics" | "use_skill" | "web_fetch" => Kind::Read,
         "edit_file" | "write_file" => Kind::Edit,
         "run_command" => Kind::Run,
         "write_plan" => Kind::Plan,
@@ -37,8 +37,8 @@ fn obj(props: Value, required: &[&str]) -> Value {
 /// `delegate` is offered only where a subagent may be started.
 pub fn specs_for(mode: Mode, allow_delegate: bool) -> Vec<ToolSpec> {
     let keep: &[&str] = match mode {
-        Mode::Qa => &["list_dir", "read_file", "search", "get_diagnostics"],
-        Mode::Plan => &["list_dir", "read_file", "search", "get_diagnostics", "run_command", "write_plan"],
+        Mode::Qa => &["list_dir", "read_file", "search", "get_diagnostics", "web_fetch"],
+        Mode::Plan => &["list_dir", "read_file", "search", "get_diagnostics", "web_fetch", "run_command", "write_plan"],
         _ => &[],
     };
     let mut v: Vec<ToolSpec> = specs(mode == Mode::Plan).into_iter().filter(|t| keep.is_empty() || keep.contains(&t.name)).collect();
@@ -70,6 +70,7 @@ pub fn specs(plan_mode: bool) -> Vec<ToolSpec> {
         s("list_dir", "List a directory in the workspace (one level).", obj(json!({"path": {"type": "string", "description": "relative to the workspace root; '.' for the root"}}), &["path"])),
         s("read_file", "Read a text file with line numbers.", obj(json!({"path": {"type": "string"}, "offset": {"type": "integer", "description": "1-based first line"}, "limit": {"type": "integer"}}), &["path"])),
         s("search", "Regex search over workspace files. Returns file:line: text.", obj(json!({"pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string", "description": "e.g. *.rs"}}), &["pattern"])),
+        s("web_fetch", "Fetch a web page or API response (GET, http/https only) and return it as text; HTML is reduced to its text. Use it to read documentation, guides and URLs the user gives you.", obj(json!({"url": {"type": "string"}}), &["url"])),
         s("get_diagnostics", "Current editor errors and warnings (LSP / compiler markers) per file.", obj(json!({}), &[])),
         s("run_command", "Run a shell command in the workspace root. Shows the user for approval unless a rule allows it.", obj(json!({"command": {"type": "string"}, "timeout_secs": {"type": "integer"}}), &["command"])),
         s("write_plan", "Write the implementation plan as Markdown (plan mode). The user approves it before anything is implemented.", obj(json!({"title": {"type": "string"}, "markdown": {"type": "string"}}), &["title", "markdown"])),
@@ -94,6 +95,84 @@ pub fn truncate(s: &str, max: usize) -> String {
         end -= 1;
     }
     format!("{}\n...[truncated {} bytes]", &s[..end], s.len() - end)
+}
+
+// ─── web_fetch ────────────────────────────────────────────────────────────────
+
+const FETCH_MAX_BYTES: usize = 800_000;
+
+fn blocked_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast(),
+        std::net::IpAddr::V6(v) => v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80,
+    }
+}
+
+/// Accept only a plain public http(s) URL. Literal local and private addresses, `localhost`,
+/// `.local` names and embedded credentials are refused. (A hostname that resolves to a private
+/// address is not caught: the ceiling of this check.)
+pub fn check_fetch_url(raw: &str) -> Result<reqwest::Url, String> {
+    let url = reqwest::Url::parse(raw.trim()).map_err(|e| format!("not a valid URL: {e}"))?;
+    if url.scheme() != "http" && url.scheme() != "https" {
+        return Err("only http and https URLs can be fetched".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("URLs with embedded credentials are refused".into());
+    }
+    let host = url.host_str().ok_or("the URL has no host")?.to_ascii_lowercase();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if bare == "localhost" || bare.ends_with(".localhost") || bare.ends_with(".local") || bare.ends_with(".internal") {
+        return Err("local addresses are refused".into());
+    }
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        if blocked_ip(ip) {
+            return Err("local and private addresses are refused".into());
+        }
+    }
+    Ok(url)
+}
+
+/// Readable text from HTML: drop scripts, styles and tags, decode the common entities.
+pub fn html_to_text(html: &str) -> String {
+    // the regex crate has no backreferences, so each block tag gets its own pattern
+    let drop = regex::Regex::new(r"(?is)<script\b.*?</script>|<style\b.*?</style>|<noscript\b.*?</noscript>|<svg\b.*?</svg>|<head\b.*?</head>").unwrap();
+    let tags = regex::Regex::new(r"(?s)<[^>]*>").unwrap();
+    let blank = regex::Regex::new(r"\n\s*\n+").unwrap();
+    let s = drop.replace_all(html, "");
+    let s = s.replace("<br>", "\n").replace("</p>", "\n").replace("</li>", "\n").replace("</h1>", "\n").replace("</h2>", "\n").replace("</h3>", "\n");
+    let s = tags.replace_all(&s, "");
+    let s = s.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
+    blank.replace_all(s.trim(), "\n\n").to_string()
+}
+
+pub async fn web_fetch(raw: &str) -> Result<String, String> {
+    let url = check_fetch_url(raw)?;
+    let policy = reqwest::redirect::Policy::custom(|a| {
+        if a.previous().len() >= 5 {
+            return a.error("too many redirects");
+        }
+        match check_fetch_url(a.url().as_str()) {
+            Ok(_) => a.follow(),
+            Err(e) => a.error(e),
+        }
+    });
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).redirect(policy).user_agent("fahh-agent").build().map_err(|e| e.to_string())?;
+    let mut resp = client.get(url).send().await.map_err(|e| format!("could not fetch: {e}"))?;
+    let status = resp.status();
+    let ctype = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("could not read the response: {e}"))? {
+        body.extend_from_slice(&chunk);
+        if body.len() >= FETCH_MAX_BYTES {
+            break;
+        }
+    }
+    if ctype.starts_with("image/") || ctype.contains("octet-stream") || ctype.contains("zip") || ctype.contains("pdf") {
+        return Err(format!("{status}: {ctype} is not text"));
+    }
+    let text = String::from_utf8_lossy(&body).to_string();
+    let text = if ctype.contains("html") { html_to_text(&text) } else { text };
+    Ok(truncate(&format!("HTTP {status}\n\n{text}"), 60_000))
 }
 
 // ─── read-only tools ──────────────────────────────────────────────────────────
@@ -447,6 +526,35 @@ mod tests {
     }
 
     #[test]
+    fn web_fetch_refuses_local_and_odd_urls() {
+        for ok in ["https://example.com/a?b=1", "http://93.184.216.34/x"] {
+            assert!(check_fetch_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "file:///etc/passwd",
+            "ftp://example.com/x",
+            "http://localhost:8080/",
+            "http://127.0.0.1/",
+            "http://10.0.0.5/",
+            "http://192.168.1.1/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+            "http://printer.local/",
+            "https://user:pw@example.com/",
+            "not a url",
+        ] {
+            assert!(check_fetch_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn html_becomes_readable_text() {
+        let t = html_to_text("<html><head><title>x</title><style>a{}</style></head><body><h1>Guide</h1><script>evil()</script><p>Join &amp; sit.</p></body></html>");
+        assert!(t.contains("Guide") && t.contains("Join & sit."), "{t}");
+        assert!(!t.contains("evil") && !t.contains("<"), "{t}");
+    }
+
+    #[test]
     fn structured_files_are_checked_before_writing() {
         // the 497-byte notebook from the bug report
         let cut = "{\n \"cells\": [\n  {\"cell_type\": \"markdown\", \"metadata\": {}, \"source\": [\"## 1. Load the data\"]},\n  {\n   \"cell";
@@ -536,7 +644,7 @@ mod tests {
     #[test]
     fn tool_sets_per_mode() {
         let names = |m, d| specs_for(m, d).into_iter().map(|t| t.name).collect::<Vec<_>>();
-        assert_eq!(names(Mode::Qa, false), vec!["list_dir", "read_file", "search", "get_diagnostics"]);
+        assert_eq!(names(Mode::Qa, false), vec!["list_dir", "read_file", "search", "web_fetch", "get_diagnostics"]);
         let plan = names(Mode::Plan, false);
         assert!(plan.contains(&"write_plan") && plan.contains(&"run_command") && !plan.contains(&"edit_file") && !plan.contains(&"write_file"));
         let ask = names(Mode::Ask, false);
