@@ -71,6 +71,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.9.3] — 2026-12-10
+
+### Added
+
+- **`web_fetch` tool** for the agent: reads a web page or API response (GET, http and https only) and returns it as text. Local, private and link-local addresses, `.local` names and URLs with embedded credentials are refused, redirects are re-checked, and the read is capped. The agent can now follow a URL you give it, such as a Roundtable table guide. (#193)
+- **`/model` lists the models your key can use** and switches with `/model <name>`. (#192)
+
+### Fixed
+
+- **`fahh-agent` started from an AppImage now works in the folder you ran it from** instead of the temporary `/tmp/.mount_…/usr`. (#192)
+- The agent's prompt no longer leads it to claim it has no network or git access. (#193)
+
 ## [0.9.2] — 2026-12-09
 
 ### Added
