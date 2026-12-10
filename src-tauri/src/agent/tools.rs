@@ -134,7 +134,8 @@ pub fn check_fetch_url(raw: &str) -> Result<reqwest::Url, String> {
 
 /// Readable text from HTML: drop scripts, styles and tags, decode the common entities.
 pub fn html_to_text(html: &str) -> String {
-    let drop = regex::Regex::new(r"(?is)<(script|style|noscript|svg|head)\b.*?</\1>").unwrap();
+    // the regex crate has no backreferences, so each block tag gets its own pattern
+    let drop = regex::Regex::new(r"(?is)<script\b.*?</script>|<style\b.*?</style>|<noscript\b.*?</noscript>|<svg\b.*?</svg>|<head\b.*?</head>").unwrap();
     let tags = regex::Regex::new(r"(?s)<[^>]*>").unwrap();
     let blank = regex::Regex::new(r"\n\s*\n+").unwrap();
     let s = drop.replace_all(html, "");
@@ -643,7 +644,7 @@ mod tests {
     #[test]
     fn tool_sets_per_mode() {
         let names = |m, d| specs_for(m, d).into_iter().map(|t| t.name).collect::<Vec<_>>();
-        assert_eq!(names(Mode::Qa, false), vec!["list_dir", "read_file", "search", "get_diagnostics"]);
+        assert_eq!(names(Mode::Qa, false), vec!["list_dir", "read_file", "search", "web_fetch", "get_diagnostics"]);
         let plan = names(Mode::Plan, false);
         assert!(plan.contains(&"write_plan") && plan.contains(&"run_command") && !plan.contains(&"edit_file") && !plan.contains(&"write_file"));
         let ask = names(Mode::Ask, false);
