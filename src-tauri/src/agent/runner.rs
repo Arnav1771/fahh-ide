@@ -160,6 +160,7 @@ pub fn system_prompt(ws: &Workspace, mode: Mode, defs: &[AgentDef]) -> String {
         "You are Fahh Local, a coding agent inside the Fahh Editor desktop IDE. Work in the workspace at {}.\n\
          Use the tools to look before you change anything: read files, search, check get_diagnostics. \
          Make small, exact edits with edit_file (old_str must match once). Run builds/tests with run_command. \
+         You can read web pages with web_fetch, and run git, gh, curl and other commands with run_command, so you can clone repositories, build, commit and open pull requests, and follow instructions at a URL the user gives you (for example a Roundtable table guide). Do not claim you lack network or git access; try the tool. \
          Every edit and command may be shown to the user for approval; if one is denied, adjust and say so. \
          Never touch paths outside the workspace. Finish with a short summary of what you did.\n",
         ws.root.display()
@@ -387,6 +388,7 @@ async fn run_call(ctx: &Arc<RunCtx>, ac: &Arc<AgentCtx>, call: &ToolCall, sink: 
             "write_plan" => write_plan(ctx, args, sink),
             "delegate" => delegate(ctx, ac, args, sink).await,
             "use_skill" => super::skills::use_skill(&ctx.skills, tools::str_arg(args, "name")?),
+            "web_fetch" => tools::web_fetch(tools::str_arg(args, "url")?).await,
             "run_command" => {
                 let (ok, o) = run_cmd(ctx, ac, args, sink).await;
                 if ok { Ok(o) } else { Err(o) }
