@@ -548,7 +548,7 @@ impl Repl {
         match sl.name.as_str() {
             "exit" => return Flow::Exit,
             "help" => print!("{}", slash::help_text()),
-            "shortcuts" => println!("Enter sends. Ctrl-D or /exit leaves. Ctrl-C stops a running turn. y/N/a/e answers an approval. /help lists commands."),
+            "shortcuts" => println!("Enter sends. Ctrl-D or /exit leaves. Ctrl-C quits (the session is saved after every step; -c continues it). y/N/a/e answers an approval. /help lists commands."),
             "config" => println!(
                 "provider: {}\nmodel: {}\nfast model: {}\nmode: {}\nworkspace: {}\nextra folders: {}\nsessions: {}",
                 self.cli.provider,
