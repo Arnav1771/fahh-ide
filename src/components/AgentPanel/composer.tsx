@@ -76,6 +76,16 @@ export function BypassPill() {
   );
 }
 
+/** Whether an Escape key press should stop the running turn (see useComposer). */
+export function shouldStopOnEscape(e: Pick<KeyboardEvent, "key" | "defaultPrevented" | "target">, composer: HTMLElement | null): boolean {
+  if (e.key !== "Escape" || e.defaultPrevented) return false;
+  const t = typeof Element !== "undefined" && e.target instanceof Element ? e.target : null;
+  if (!t || t === document.body || t === document.documentElement) return true; // nothing focused
+  if (t.closest(".monaco-editor, .xterm, [role='dialog'], [role='menu'], [role='listbox']")) return false;
+  const surface = composer?.closest("[data-testid='agent-panel'], [data-agent-surface]");
+  return !!surface && surface.contains(t);
+}
+
 export function useComposer(onClose?: () => void) {
   const store = useAgentStore();
   const { items, status, queue, enqueue, steer } = store;
@@ -92,17 +102,18 @@ export function useComposer(onClose?: () => void) {
   const activeContent = useEditorStore((s) => (s.activeTab ? s.fileContents[s.activeTab] : null));
   const tokenBreakdown = useMemo(() => calculateContextTokens({ prompt: input, activeFileContent: activeContent }), [input, activeContent]);
 
-  // Escape stops a running turn (when it is not closing the "/" menu: that one stops propagation)
+  // Escape stops a running turn, but only when it is meant for the agent: not when it closes
+  // Monaco's find or suggest widget, a terminal, a dialog or a menu, and not from another panel.
   useEffect(() => {
+    if (!busy) return;
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && busy) {
-        e.preventDefault();
-        void store.stop();
-      }
+      if (!shouldStopOnEscape(e, inputRef.current)) return;
+      e.preventDefault();
+      void useAgentStore.getState().stop();
     };
     window.addEventListener("keydown", onEsc);
     return () => window.removeEventListener("keydown", onEsc);
-  }, [busy, store]);
+  }, [busy]);
 
   useEffect(() => {
     useAgentStore.setState({ onExit: onClose ?? null });

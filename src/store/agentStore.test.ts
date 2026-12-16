@@ -95,4 +95,17 @@ describe("agentStore background sessions", () => {
     expect(s.session).toBe("C");
     expect(s.items).toEqual([]);
   });
+
+  it("after New chat, a parked session's events stay out of the empty chat", () => {
+    useAgentStore.setState({ session: "A", status: "running", title: "Task A", items: [{ kind: "user", text: "Task A" }] });
+    useAgentStore.getState().newChat();
+    // no session on screen yet (nothing sent in the new chat)
+    expect(useAgentStore.getState().session).toBeNull();
+    onEnvelope({ session: "A", event: { type: "text_delta", turn: 1, text: "still working on A" } } as never);
+    onEnvelope({ session: "A", event: { type: "approval_request", turn: 1, id: "p1", tool: "run", kind: "run", summary: "npm test", command: "npm test", path: null, old_text: null, new_text: null } } as never);
+    const s = useAgentStore.getState();
+    expect(s.items).toEqual([]);
+    expect(s.status).toBe("idle");
+    expect(s.background.A.status).toBe("needs_input");
+  });
 });

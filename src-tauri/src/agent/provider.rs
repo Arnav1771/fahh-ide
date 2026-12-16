@@ -881,7 +881,9 @@ mod tests {
         let cfg = ProviderConfig { kind: ProviderKind::Openai, base_url: format!("http://{addr}/v1"), model: "m".into(), api_key: None };
         let cancel = AtomicBool::new(false);
         let t0 = std::time::Instant::now();
-        let (r, _) = tokio::join!(http_complete(&cfg, "sys", &[Msg::User { text: "hi".into() }], &[], &cancel, &mut |_: &str| {}), async {
+        let history = [Msg::User { text: "hi".into() }];
+        let mut on_text = |_: &str| {};
+        let (r, _) = tokio::join!(http_complete(&cfg, "sys", &history, &[], &cancel, &mut on_text), async {
             tokio::time::sleep(Duration::from_millis(300)).await;
             cancel.store(true, Ordering::Relaxed);
         });
