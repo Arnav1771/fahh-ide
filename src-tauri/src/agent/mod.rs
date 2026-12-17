@@ -22,7 +22,7 @@ use perm::{Kind, Mode, Workspace};
 use provider::{Msg, Provider, ProviderConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -152,6 +152,8 @@ pub struct Session {
     next_call: AtomicU32,
     next_child: AtomicU32,
     diagnostics: Arc<Mutex<Vec<DiagFile>>>,
+    /// Hosts the user allowed `web_fetch` to reach with "Always" in this session.
+    fetch_hosts: Mutex<HashSet<String>>,
     /// Where this session is saved; `None` keeps it in memory only.
     dir: Option<PathBuf>,
 }
@@ -182,6 +184,7 @@ impl Session {
             next_call: AtomicU32::new(1),
             next_child: AtomicU32::new(1),
             diagnostics,
+            fetch_hosts: Default::default(),
             dir: None,
         }
     }

@@ -140,18 +140,22 @@ impl Provider {
 
 // ─── SSE framing ──────────────────────────────────────────────────────────────
 
-/// Collects bytes and yields complete `data:` payloads (chunks can split anywhere).
+/// Collects bytes and yields complete `data:` payloads (chunks can split anywhere, including
+/// inside a multi-byte UTF-8 character: bytes are only decoded once a whole event has arrived,
+/// so "é" split across two network reads stays "é" instead of becoming two U+FFFD).
 #[derive(Default)]
 pub struct SseBuf {
-    buf: String,
+    buf: Vec<u8>,
 }
 
 impl SseBuf {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
-        self.buf.push_str(&String::from_utf8_lossy(bytes).replace("\r\n", "\n"));
+        // a raw CR only ends lines in SSE (JSON payloads escape it), so dropping it normalises CRLF
+        self.buf.extend(bytes.iter().copied().filter(|b| *b != b'\r'));
         let mut out = Vec::new();
-        while let Some(i) = self.buf.find("\n\n") {
-            let event: String = self.buf.drain(..i + 2).collect();
+        while let Some(i) = self.buf.windows(2).position(|w| w == b"\n\n") {
+            let raw: Vec<u8> = self.buf.drain(..i + 2).collect();
+            let event = String::from_utf8_lossy(&raw);
             for line in event.lines() {
                 if let Some(d) = line.strip_prefix("data:") {
                     let d = d.trim();
@@ -163,6 +167,50 @@ impl SseBuf {
         }
         out
     }
+}
+
+/// Stands in for an empty assistant turn when the history is sent back to a provider.
+const EMPTY_REPLY: &str = "(no reply)";
+
+/// A readable line from a provider's error object (`{"message": ..., "type": ...}` or a string).
+fn stream_error_text(e: &Value) -> String {
+    let msg = e.get("message").and_then(Value::as_str).or_else(|| e.as_str()).unwrap_or("unknown error");
+    match e.get("type").or_else(|| e.get("code")).and_then(Value::as_str) {
+        Some(kind) => format!("{kind}: {msg}"),
+        None => msg.to_string(),
+    }
+}
+
+// ─── HTTP plumbing ────────────────────────────────────────────────────────────
+
+/// One client for every request (connection reuse), with a connect timeout so an unreachable
+/// endpoint fails instead of hanging the turn.
+fn http() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(20)).build().unwrap_or_else(|_| reqwest::Client::new()))
+}
+
+/// Resolves once `cancel` is set (polled; the flag is a plain AtomicBool shared with the UI).
+async fn until_cancelled(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Sleeps for `d` unless Stop comes first.
+async fn wait_or_stop(d: Duration, cancel: &AtomicBool) -> Result<(), String> {
+    tokio::select! {
+        _ = tokio::time::sleep(d) => Ok(()),
+        _ = until_cancelled(cancel) => Err("stopped".into()),
+    }
+}
+
+/// How long a stream may stay silent before it is treated as dead (thinking models pause, but not this long).
+const STREAM_IDLE: Duration = Duration::from_secs(300);
+
+/// Server-side trouble that usually clears on its own: retried with backoff.
+fn transient(code: u16) -> bool {
+    matches!(code, 500 | 502 | 503 | 504 | 529)
 }
 
 // ─── OpenAI-compatible ────────────────────────────────────────────────────────
@@ -177,7 +225,14 @@ pub fn openai_body(model: &str, system: &str, history: &[Msg], tools: &[ToolSpec
         messages.push(match m {
             Msg::User { text } => json!({"role": "user", "content": text}),
             Msg::Assistant { text, calls } => {
-                let mut v = json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }});
+                // An assistant message with neither text nor calls (a model that replied with nothing)
+                // is rejected by several servers: send a placeholder so the session stays usable.
+                let content = match (text.is_empty(), calls.is_empty()) {
+                    (false, _) => json!(text),
+                    (true, false) => Value::Null,
+                    (true, true) => json!(EMPTY_REPLY),
+                };
+                let mut v = json!({"role": "assistant", "content": content});
                 if !calls.is_empty() {
                     v["tool_calls"] = calls
                         .iter()
@@ -222,6 +277,8 @@ pub struct OpenAiAcc {
     text: String,
     calls: BTreeMap<usize, (String, String, String)>, // index -> (id, name, args json text)
     finish_reason: Option<String>,
+    /// An error the server sent inside the stream (`{"error": {...}}` instead of a chunk).
+    error: Option<String>,
 }
 
 impl OpenAiAcc {
@@ -231,6 +288,10 @@ impl OpenAiAcc {
             return None;
         }
         let v: Value = serde_json::from_str(data).ok()?;
+        if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
+            self.error = Some(stream_error_text(e));
+            return None;
+        }
         if let Some(r) = v.pointer("/choices/0/finish_reason").and_then(Value::as_str) {
             self.finish_reason = Some(r.to_string());
         }
@@ -266,6 +327,11 @@ impl OpenAiAcc {
         Some(t.to_string())
     }
 
+    /// The error the server reported mid-stream, if any: the reply is then not complete.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
     pub fn finish(self) -> ModelTurn {
         let cut_off = self.finish_reason.as_deref() == Some("length");
         let raw: Vec<_> = self.calls.into_values().filter(|(_, n, _)| !n.is_empty()).collect();
@@ -299,6 +365,10 @@ pub fn anthropic_body(model: &str, system: &str, history: &[Msg], tools: &[ToolS
                 for c in calls {
                     blocks.push(json!({"type": "tool_use", "id": c.id, "name": c.name, "input": c.args}));
                 }
+                // the Messages API rejects `content: []`; older sessions saved such turns
+                if blocks.is_empty() {
+                    blocks.push(json!({"type": "text", "text": EMPTY_REPLY}));
+                }
                 messages.push(json!({"role": "assistant", "content": blocks}));
             }
             Msg::ToolResult { id, content, .. } => {
@@ -326,6 +396,8 @@ pub struct AnthropicAcc {
     text: String,
     blocks: BTreeMap<usize, (String, String, String)>, // index -> (id, name, partial json)
     stop_reason: Option<String>,
+    /// `{"type":"error"}` events (overloaded_error, api_error) sent inside the stream.
+    error: Option<String>,
 }
 
 impl AnthropicAcc {
@@ -359,8 +431,16 @@ impl AnthropicAcc {
                 }
                 None
             }
+            "error" => {
+                self.error = Some(stream_error_text(v.get("error").unwrap_or(&v)));
+                None
+            }
             _ => None,
         }
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
     }
 
     pub fn finish(self) -> ModelTurn {
@@ -402,9 +482,8 @@ pub async fn list_models(cfg: &ProviderConfig) -> Result<Vec<String>, String> {
     if cfg.base_url.trim().is_empty() {
         return Err("no base URL configured".into());
     }
-    let client = reqwest::Client::new();
     let key = cfg.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty());
-    let mut req = client.get(models_url(cfg));
+    let mut req = http().get(models_url(cfg)).timeout(Duration::from_secs(30));
     req = match (cfg.kind, key) {
         (ProviderKind::Anthropic, Some(k)) => req.header("x-api-key", k).header("anthropic-version", "2023-06-01"),
         (_, Some(k)) => req.bearer_auth(k),
@@ -433,7 +512,7 @@ async fn http_complete(
     if cfg.base_url.trim().is_empty() || cfg.model.trim().is_empty() {
         return Err("no provider configured: set a base URL and a model".into());
     }
-    let client = reqwest::Client::new();
+    let client = http();
     let key = cfg.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty());
     // `max_tokens` is left to the provider unless it refuses the default (see output_token_limit).
     let build = |max_tokens: Option<u64>| -> Result<reqwest::RequestBuilder, String> {
@@ -462,9 +541,14 @@ async fn http_complete(
     let mut max_tokens = None;
     let mut attempt = 0;
     let resp = loop {
-        let r = build(max_tokens)?.send().await.map_err(|e| format!("could not reach the provider: {}", e.without_url()))?;
+        // Stop works while waiting for the response headers too (slow models, stalled endpoints)
+        let sent = tokio::select! {
+            r = build(max_tokens)?.send() => r,
+            _ = until_cancelled(cancel) => return Err("stopped".into()),
+        };
+        let r = sent.map_err(|e| format!("could not reach the provider: {}", e.without_url()))?;
         let code = r.status().as_u16();
-        if !matches!(code, 400 | 413 | 429) || attempt >= 3 {
+        if !(matches!(code, 400 | 413 | 429) || transient(code)) || attempt >= 3 {
             break r;
         }
         let header = r.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_string);
@@ -477,6 +561,12 @@ async fn http_complete(
                 continue;
             }
         }
+        if transient(code) {
+            // 1 s, 2 s, 4 s: an overloaded (529) or briefly failing server gets a few chances
+            wait_or_stop(Duration::from_secs(1 << attempt), cancel).await?;
+            attempt += 1;
+            continue;
+        }
         if code != 429 {
             return Err(format!("provider returned {code}: {}", super::tools::truncate(body.trim(), 300)));
         }
@@ -485,13 +575,7 @@ async fn http_complete(
             return Err(format!("provider returned 429 Too Many Requests (rate limited): {}", super::tools::truncate(body.trim(), 300)));
         };
         attempt += 1;
-        let until = std::time::Instant::now() + wait;
-        while std::time::Instant::now() < until {
-            if cancel.load(Ordering::Relaxed) {
-                return Err("stopped".into());
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        wait_or_stop(wait, cancel).await?;
     };
     let status = resp.status();
     if !status.is_success() {
@@ -509,7 +593,14 @@ async fn http_complete(
     let mut oa = OpenAiAcc::default();
     let mut an = AnthropicAcc::default();
     let mut stream = resp.bytes_stream();
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let next = tokio::select! {
+            n = tokio::time::timeout(STREAM_IDLE, stream.next()) => n,
+            _ = until_cancelled(cancel) => return Err("stopped".into()),
+        };
+        let Some(chunk) = next.map_err(|_| format!("the provider sent nothing for {} s; the stream was abandoned", STREAM_IDLE.as_secs()))? else {
+            break;
+        };
         if cancel.load(Ordering::Relaxed) {
             return Err("stopped".into());
         }
@@ -520,6 +611,11 @@ async fn http_complete(
                 on_text(&t);
             }
         }
+    }
+    // an error event inside a 200 stream (overloaded, content filter, server fault) is a failed call,
+    // not a short successful reply
+    if let Some(e) = if cfg.kind == ProviderKind::Openai { oa.error() } else { an.error() } {
+        return Err(format!("provider error during the reply: {}", super::tools::truncate(e, 300)));
     }
     Ok(if cfg.kind == ProviderKind::Openai { oa.finish() } else { an.finish() })
 }
@@ -709,5 +805,90 @@ mod tests {
     fn key_is_redacted_in_debug() {
         let c = ProviderConfig { kind: ProviderKind::Openai, base_url: "u".into(), model: "m".into(), api_key: Some("sk-secret-123".into()) };
         assert!(!format!("{c:?}").contains("sk-secret"));
+    }
+
+    #[test]
+    fn sse_keeps_multibyte_characters_split_across_reads() {
+        // "é" is 0xC3 0xA9 and "😀" is four bytes: cut each in the middle of the network reads
+        let payload = "data: {\"t\":\"café 😀\"}\n\n".as_bytes().to_vec();
+        let cut1 = payload.iter().position(|b| *b == 0xC3).unwrap() + 1;
+        let cut2 = payload.iter().position(|b| *b == 0xF0).unwrap() + 2;
+        let mut b = SseBuf::default();
+        assert!(b.push(&payload[..cut1]).is_empty());
+        assert!(b.push(&payload[cut1..cut2]).is_empty());
+        let ev = b.push(&payload[cut2..]);
+        assert_eq!(ev, vec!["{\"t\":\"café 😀\"}".to_string()]);
+        assert!(!ev[0].contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn mid_stream_errors_are_reported_not_swallowed() {
+        let mut oa = OpenAiAcc::default();
+        assert_eq!(oa.feed(r#"{"choices":[{"delta":{"content":"Hel"}}]}"#).as_deref(), Some("Hel"));
+        assert!(oa.feed(r#"{"error":{"message":"Internal server error","type":"server_error"}}"#).is_none());
+        assert_eq!(oa.error(), Some("server_error: Internal server error"));
+
+        let mut an = AnthropicAcc::default();
+        an.feed(r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#);
+        assert_eq!(an.error(), Some("overloaded_error: Overloaded"));
+        assert!(AnthropicAcc::default().error().is_none());
+    }
+
+    #[test]
+    fn empty_assistant_turns_are_never_sent_empty() {
+        let history = vec![Msg::User { text: "hi".into() }, Msg::Assistant { text: String::new(), calls: vec![] }, Msg::User { text: "go on".into() }];
+        let a = anthropic_body("m", "sys", &history, &[]);
+        assert_eq!(a["messages"][1]["content"], json!([{"type": "text", "text": EMPTY_REPLY}]));
+        let o = openai_body("m", "sys", &history, &[]);
+        assert_eq!(o["messages"][2]["content"], json!(EMPTY_REPLY));
+        // a turn with only tool calls keeps null content, as the OpenAI format expects
+        let calls = vec![ToolCall { id: "c1".into(), name: "list_dir".into(), args: json!({}), incomplete: None }];
+        let o = openai_body("m", "sys", &[Msg::Assistant { text: String::new(), calls }], &[]);
+        assert!(o["messages"][1]["content"].is_null());
+    }
+
+    #[test]
+    fn transient_server_errors_are_retried_client_errors_are_not() {
+        for c in [500, 502, 503, 504, 529] {
+            assert!(transient(c), "{c}");
+        }
+        for c in [400, 401, 403, 404, 413, 429] {
+            assert!(!transient(c), "{c}");
+        }
+    }
+
+    #[tokio::test]
+    async fn wait_or_stop_returns_early_on_stop() {
+        let cancel = AtomicBool::new(false);
+        let t0 = std::time::Instant::now();
+        let (r, _) = tokio::join!(wait_or_stop(Duration::from_secs(30), &cancel), async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            cancel.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(r, Err("stopped".to_string()));
+        assert!(t0.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn stop_interrupts_a_request_that_gets_no_response() {
+        // a server that accepts the connection and never answers: before, Stop did nothing here
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hold = tokio::spawn(async move {
+            let (_sock, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let cfg = ProviderConfig { kind: ProviderKind::Openai, base_url: format!("http://{addr}/v1"), model: "m".into(), api_key: None };
+        let cancel = AtomicBool::new(false);
+        let t0 = std::time::Instant::now();
+        let history = [Msg::User { text: "hi".into() }];
+        let mut on_text = |_: &str| {};
+        let (r, _) = tokio::join!(http_complete(&cfg, "sys", &history, &[], &cancel, &mut on_text), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            cancel.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(r.unwrap_err(), "stopped");
+        assert!(t0.elapsed() < Duration::from_secs(5), "stopped promptly");
+        hold.abort();
     }
 }

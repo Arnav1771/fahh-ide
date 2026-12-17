@@ -402,6 +402,9 @@ function onBackground(session: string, event: AgentEnvelope["event"]): void {
 export function onEnvelope({ session, event: outer }: AgentEnvelope): void {
   const store = useAgentStore.getState();
   if (store.session && session !== store.session) return onBackground(session, outer);
+  // After "New chat" there is no session on screen until the next one starts: events from a
+  // session parked in the background must not land in the empty chat.
+  if (!store.session && store.background[session]) return onBackground(session, outer);
   store.dispatch({ type: "event", event: outer });
   // a subagent's edit or approval needs the same reactions as the parent's
   const event = outer.type === "sub" ? outer.event : outer;

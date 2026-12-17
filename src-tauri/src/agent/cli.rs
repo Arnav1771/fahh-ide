@@ -442,6 +442,8 @@ struct Repl {
     extra_dirs: Vec<PathBuf>,
     dir: PathBuf,
     last: String,
+    /// The reply text of the most recent turn only (empty when it had none), for `turn_end`.
+    turn_text: String,
     code: i32,
 }
 
@@ -479,6 +481,7 @@ impl Repl {
         let p = provider.unwrap_or_else(|| self.active());
         run_turn(&self.session, p, input, turn, &sink).await;
         let o = out.lock().unwrap();
+        self.turn_text = o.text.clone();
         if !o.text.is_empty() {
             self.last = o.text.clone();
         }
@@ -499,9 +502,11 @@ impl Repl {
 
     fn set_mode(&mut self, m: Mode) {
         self.mode = m;
-        println!("mode: {}", m.label());
+        // --json keeps stdout for protocol lines only; the notice goes to stderr there
+        let say = |t: String| if self.cli.json { eprintln!("{t}") } else { println!("{t}") };
+        say(format!("mode: {}", m.label()));
         if m == Mode::Bypass {
-            println!("WARNING: bypass auto-approves every prompt. Deny rules in .fahh/permissions.json and the built-in blocks still apply.");
+            say("WARNING: bypass auto-approves every prompt. Deny rules in .fahh/permissions.json and the built-in blocks still apply.".into());
         }
     }
 
@@ -543,7 +548,7 @@ impl Repl {
         match sl.name.as_str() {
             "exit" => return Flow::Exit,
             "help" => print!("{}", slash::help_text()),
-            "shortcuts" => println!("Enter sends. Ctrl-D or /exit leaves. Ctrl-C stops a running turn. y/N/a/e answers an approval. /help lists commands."),
+            "shortcuts" => println!("Enter sends. Ctrl-D or /exit leaves. Ctrl-C quits (the session is saved after every step; -c continues it). y/N/a/e answers an approval. /help lists commands."),
             "config" => println!(
                 "provider: {}\nmodel: {}\nfast model: {}\nmode: {}\nworkspace: {}\nextra folders: {}\nsessions: {}",
                 self.cli.provider,
@@ -897,7 +902,7 @@ pub async fn main_cli(args: Vec<String>, provider_override: Option<Provider>) ->
     } else {
         Arc::new(Session::new(store::new_id(), ws.clone(), Default::default()).persistent(dir.clone()))
     };
-    let mut repl = Repl { mode: cli.mode, ws_root: ws.root.clone(), session, provider, judge, fast, using_fast: false, extra_dirs: vec![], dir, last: String::new(), code: 0, cli };
+    let mut repl = Repl { mode: cli.mode, ws_root: ws.root.clone(), session, provider, judge, fast, using_fast: false, extra_dirs: vec![], dir, last: String::new(), turn_text: String::new(), code: 0, cli };
     if repl.mode == Mode::Bypass {
         repl.set_mode(Mode::Bypass);
     }
@@ -915,7 +920,8 @@ pub async fn main_cli(args: Vec<String>, provider_override: Option<Provider>) ->
                 JsonIn::Prompt(text, mode) => {
                     let (ok, plan) = repl.run_once(text, mode, RunSpec::Turn, None, true).await;
                     let usage = usage_json(&repl.session, &model_of(&repl.active()));
-                    emit(&serde_json::json!({ "type": "turn_end", "ok": ok, "plan": plan, "text": repl.last, "usage": usage }));
+                    // this turn's reply: a turn that failed or said nothing must not repeat the previous answer
+                    emit(&serde_json::json!({ "type": "turn_end", "ok": ok, "plan": plan, "text": repl.turn_text, "usage": usage }));
                 }
                 JsonIn::Compact => emit(&match repl.session.compact(&repl.active()).await {
                     Ok((n, before, after)) => serde_json::json!({ "type": "compacted", "messages": n, "before": before, "after": after }),

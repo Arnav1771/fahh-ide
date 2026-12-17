@@ -24,7 +24,8 @@ export function MentionMenu({ query, onSelect, onClose }: MentionMenuProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   const fileOptions = useMemo<MentionOption[]>(() => {
-    return flattenTree(tree).slice(0, 30).map((f) => ({
+    // every file: the query filters below, then the list is cut (cutting first hid most files)
+    return flattenTree(tree).map((f) => ({
       id: f.path,
       type: "file" as const,
       label: `@file ${f.name}`,

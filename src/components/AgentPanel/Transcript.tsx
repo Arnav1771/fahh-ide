@@ -290,16 +290,22 @@ export function Transcript({ workspace = false, onReview }: { workspace?: boolea
   const review = pendingReview(store);
   const waiting = review.reduce((n, t) => n + t.files.filter((f) => !t.accepted.includes(f)).length, 0);
 
+  // Follow new output only while the reader is at the bottom: scrolling up to read stays put.
+  const stickRef = useRef(true);
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, [items, status]);
 
   const running = status === "running" && <RunningCard items={items} workspace={workspace} />;
 
   if (workspace) {
     return (
-      <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0" data-testid="agent-transcript">
+      <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto min-h-0" data-testid="agent-transcript">
         <div className="max-w-[760px] mx-auto px-6 py-6">
           {groupSteps(items).map((b) => (b.kind === "steps" ? <StepGroup key={b.index} tools={b.items} /> : <ItemView key={b.index} item={b.item} workspace />))}
           {running}
@@ -320,7 +326,7 @@ export function Transcript({ workspace = false, onReview }: { workspace?: boolea
   }
 
   return (
-    <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0">
+    <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto min-h-0">
       {items.length === 0 && (
         <div className="px-3 py-3 text-xs text-fahh-muted space-y-1.5">
           {problem ? (

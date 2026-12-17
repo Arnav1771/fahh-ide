@@ -169,22 +169,52 @@ fn segments(cmd: &str) -> Vec<String> {
 const READ_ONLY_CMDS: &[&str] = &[
     "ls", "cat", "head", "tail", "pwd", "wc", "grep", "rg", "tree", "which", "file", "stat", "du", "df", "dir", "type",
 ];
-const READ_ONLY_GIT: &[&str] = &["status", "log", "diff", "show", "branch", "rev-parse", "ls-files", "blame"];
+const READ_ONLY_GIT: &[&str] = &["status", "log", "diff", "show", "rev-parse", "ls-files", "blame"];
+/// `git branch` only lists with these (no argument at all lists too); a name or -d/-D/-m would write.
+const GIT_BRANCH_LIST_FLAGS: &[&str] = &["-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "--show-current", "--no-color"];
 
-/// True for a single plain command that cannot write: used by Plan mode.
+/// A word that names something outside the workspace: an absolute path, the home directory, a
+/// parent directory, a Windows drive or a UNC path. Plan mode reads without asking, so it must not
+/// read `~/.ssh/id_rsa` or `/etc/...` that way.
+fn outside_workspace(word: &str) -> bool {
+    let w = word.trim_matches(|c| c == '"' || c == '\'');
+    let value = w.split_once('=').map(|(_, v)| v).unwrap_or(w); // --file=/etc/x
+    value.starts_with('/')
+        || value.starts_with('~')
+        || value.starts_with('\\')
+        || value.split(['/', '\\']).any(|part| part == "..")
+        || (value.len() >= 2 && value.as_bytes()[1] == b':' && value.as_bytes()[0].is_ascii_alphabetic())
+}
+
+/// True for a single plain command that cannot write and stays inside the workspace: used by Plan mode.
 pub fn is_read_only_command(cmd: &str) -> bool {
     let cmd = cmd.trim();
     if cmd.is_empty() || has_chaining(cmd) {
         return false;
     }
-    let mut words = cmd.split_whitespace();
-    let first = words.next().unwrap_or("");
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    if words.iter().skip(1).any(|w| outside_workspace(w)) {
+        return false;
+    }
+    let first = words[0];
+    let args = &words[1..];
     if first == "git" {
-        let sub = words.next().unwrap_or("");
-        return READ_ONLY_GIT.contains(&sub) && !cmd.contains("--output");
+        let sub = args.first().copied().unwrap_or("");
+        if sub == "branch" {
+            return args[1..].iter().all(|a| GIT_BRANCH_LIST_FLAGS.contains(a));
+        }
+        return READ_ONLY_GIT.contains(&sub) && !cmd.contains("--output") && !args.iter().any(|a| a.starts_with("--ext-diff") || a.starts_with("--textconv"));
     }
     if first == "find" {
-        return !cmd.contains("-exec") && !cmd.contains("-delete") && !cmd.contains("-ok");
+        // -fprint/-fls/-fprintf write files; -exec/-ok run programs; -delete deletes
+        return !args.iter().any(|a| a.starts_with("-exec") || a.starts_with("-ok") || *a == "-delete" || a.starts_with("-fprint") || *a == "-fls");
+    }
+    if first == "tree" && args.iter().any(|a| *a == "-o" || a.starts_with("--output")) {
+        return false;
+    }
+    // rg --pre runs a program on every file it searches
+    if first == "rg" && args.iter().any(|a| a.starts_with("--pre")) {
+        return false;
     }
     READ_ONLY_CMDS.contains(&first)
 }
@@ -562,6 +592,32 @@ mod tests {
         ws.extra.push(std::fs::canonicalize(b.path()).unwrap());
         let (abs, rel) = ws.resolve(b.path().join("x.txt").to_str().unwrap(), true).unwrap();
         assert!(abs.ends_with("x.txt") && rel.ends_with("/x.txt"), "{rel}");
+    }
+
+    #[test]
+    fn read_only_commands_stay_read_only_and_inside_the_workspace() {
+        for ok in ["git branch", "git branch -a", "git branch --show-current", "cat src/main.rs", "rg -n TODO src", "find . -name '*.rs'", "tree -L 2", "ls ./docs"] {
+            assert!(is_read_only_command(ok), "{ok}");
+        }
+        for bad in [
+            "git branch -D main",
+            "git branch new-feature",
+            "git branch -m old new",
+            "find . -fprint /tmp/out",
+            "find . -fls list.txt",
+            "tree -o out.txt",
+            "rg --pre ./run.sh x",
+            "cat ~/.ssh/id_rsa",
+            "cat /etc/passwd",
+            "grep -r KEY ~",
+            "head ../../secrets.env",
+            "cat src/../../.env",
+            "type C:\\Users\\me\\.aws\\credentials",
+            "rg --file=/etc/shadow x",
+            "git diff --ext-diff",
+        ] {
+            assert!(!is_read_only_command(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -102,11 +102,36 @@ fn file_of(dir: &Path, id: &str) -> Result<PathBuf, String> {
 }
 
 /// Write atomically: a crash mid-save keeps the previous file.
+/// Sessions hold whole tool outputs (file contents, command output), so on Unix they are readable
+/// by the owner only: the folder 0700, the files 0600.
 pub fn save(dir: &Path, f: &SessionFile) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
     let path = file_of(dir, &f.id)?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string(f).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string(f).map_err(|e| e.to_string())?;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    {
+        use std::io::Write;
+        let mut file = o.open(&tmp).map_err(|e| e.to_string())?;
+        file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    #[cfg(unix)]
+    {
+        // an older file created with the default mode keeps it through the rename otherwise
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
@@ -264,5 +289,24 @@ mod tests {
     fn titles() {
         assert_eq!(title_from("fix the bug\nmore"), "fix the bug");
         assert_eq!(title_from("  "), "Untitled");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_files_are_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = std::env::temp_dir().join(format!("fahh-perm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let dir = sessions_dir(&data, Path::new("/w"));
+        let f = SessionFile { id: "p1".into(), title: "t".into(), workspace: "/w".into(), created: 1, updated: 1, next_turn: 1, turns: vec![], history: vec![], checkpoints: Default::default(), usage: Default::default() };
+        save(&dir, &f).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.join("p1.json")), 0o600);
+        assert_eq!(mode(&dir), 0o700);
+        // saving again keeps it private, and the content round-trips
+        save(&dir, &f).unwrap();
+        assert_eq!(mode(&dir.join("p1.json")), 0o600);
+        assert_eq!(load(&dir, "p1").unwrap().title, "t");
+        std::fs::remove_dir_all(&data).unwrap();
     }
 }

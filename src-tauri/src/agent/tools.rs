@@ -103,8 +103,18 @@ const FETCH_MAX_BYTES: usize = 800_000;
 
 fn blocked_ip(ip: std::net::IpAddr) -> bool {
     match ip {
-        std::net::IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast(),
-        std::net::IpAddr::V6(v) => v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80,
+        std::net::IpAddr::V4(v) => {
+            // 100.64.0.0/10: carrier-grade NAT, also Tailscale's address range
+            let cgnat = v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64;
+            v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || cgnat
+        }
+        std::net::IpAddr::V6(v) => {
+            // ::ffff:127.0.0.1 and friends reach the IPv4 address: judge them as IPv4
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return blocked_ip(std::net::IpAddr::V4(v4));
+            }
+            v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80
+        }
     }
 }
 
@@ -468,7 +478,21 @@ pub fn shell(command: &str, cwd: &std::path::Path) -> tokio::process::Command {
         .stdin(std::process::Stdio::null()) // a sudo/password prompt must not hang the agent
         .env("GIT_TERMINAL_PROMPT", "0")
         .kill_on_drop(true);
+    // its own process group, so Stop and timeouts end `npm test`'s children too, not just `sh`
+    #[cfg(unix)]
+    c.process_group(0);
     c
+}
+
+/// Ends a command's whole process group (Unix); kill_on_drop alone only reaches the shell.
+#[cfg(unix)]
+fn kill_group(pid: Option<u32>) {
+    if let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) {
+        // SAFETY: kill(2) with a negative pid signals that process group; no memory is involved
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
 }
 
 /// Resolves when the flag is set (polled: a flag has no waker).
@@ -490,11 +514,17 @@ pub async fn run_command(ws: &Workspace, command: &str, timeout_secs: u64, cance
     if let Some(h) = child.raw_handle() {
         crate::core::proc::own_raw(h);
     }
+    #[cfg(unix)]
+    let pid = child.id();
     let fut = child.wait_with_output(); // dropped on cancel or timeout: kill_on_drop ends the process
     let outcome = tokio::select! {
         r = tokio::time::timeout(Duration::from_secs(timeout_secs.clamp(1, 600)), fut) => Some(r),
         _ = cancelled(cancel) => None,
     };
+    #[cfg(unix)]
+    if !matches!(outcome, Some(Ok(_))) {
+        kill_group(pid);
+    }
     match outcome {
         None => (false, "stopped by the user; the command was killed".to_string()),
         Some(Err(_)) => (false, format!("timed out after {timeout_secs}s and was killed")),
@@ -539,6 +569,9 @@ mod tests {
             "http://192.168.1.1/",
             "http://169.254.169.254/latest/meta-data/",
             "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://[::ffff:192.168.1.20]/",
+            "http://100.101.102.103/",
             "http://printer.local/",
             "https://user:pw@example.com/",
             "not a url",
@@ -704,5 +737,31 @@ mod tests {
         let t = std::time::Instant::now();
         let (ok, out) = run_command(&w, "sleep 20", 60, &stop).await;
         assert!(!ok && out.contains("stopped") && t.elapsed() < Duration::from_secs(5), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stopping_a_command_also_kills_what_it_started() {
+        // `cd x && npm test` style: the shell starts a child that would outlive a plain kill of `sh`
+        let (d, w) = ws();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let pidfile = d.path().join("pid");
+        let cmd = format!("sleep 30 & echo $! > {}; wait", pidfile.display());
+        let (r, _) = tokio::join!(run_command(&w, &cmd, 60, &stop), async {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert!(!r.0 && r.1.contains("stopped"), "{}", r.1);
+        let pid: i32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+        let mut gone = false;
+        for _ in 0..50 {
+            // SAFETY: signal 0 only checks that the process exists
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(gone, "the background child {pid} survived Stop");
     }
 }
