@@ -71,6 +71,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.9.4] — 2026-12-18
+
+### Changed
+
+- **Fahh Local hardening:** UTF-8-safe streaming across network reads; Stop now works while waiting for headers and between stream chunks, and a stream silent for 300 s is abandoned; 500/502/503/504/529 responses are retried with 1/2/4 s backoff, and error events inside a 200 stream fail the call instead of passing as a short reply; empty assistant turns are sent as "(no reply)" instead of failing the session; `web_fetch` asks before sending a request (any mode but bypass) and refuses IPv4-mapped IPv6 and `100.64/10` (CGNAT/Tailscale) addresses; plan-mode read-only commands reject absolute, home, parent and drive paths; `run_command` runs in its own process group so Stop and timeouts kill the group; session files are `0600` in a `0700` folder; the panel scopes Esc to the agent surface, keeps scroll while reading, fixes new-chat event bleed and applies `@file` filters before cutting; `--json` `turn_end` carries this turn's text only and the bypass warning goes to stderr. (#195)
+
 ## [0.9.3] — 2026-12-10
 
 ### Added
