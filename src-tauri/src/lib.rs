@@ -165,6 +165,7 @@ pub fn run() {
             agent::agent_set_diagnostics,
             agent::agent_generate,
             agent::agent_generate_stop,
+            agent::agent_transcribe,
         ])
         // A closed window's terminals, folder watch, language servers, runs and kernels end with it (the job object covers Fahh exiting).
         .on_window_event(|window, event| {
