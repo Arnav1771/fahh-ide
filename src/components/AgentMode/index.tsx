@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Code2, Compass, CornerDownLeft, FileText, FolderOpen, ListPlus, PanelLeft, PanelRight, Plus, Search, Send, Settings2, Square, Trash2 } from "lucide-react";
 
 import { Settings } from "../AgentPanel";
-import { BypassPill, ComposerExtras, ComposerInput, ModeSwitch, useComposer, type Composer } from "../AgentPanel/composer";
+import { BypassPill, ComposerExtras, ComposerInput, MicButton, ModeSwitch, useComposer, type Composer } from "../AgentPanel/composer";
 import { Transcript } from "../AgentPanel/Transcript";
 import { ModelPicker, useModelList } from "../ModelPicker";
 import { Inspector, type InspectorTab } from "./Inspector";
@@ -333,6 +333,7 @@ function WorkspaceComposer({ c, models }: { c: Composer; models: ModelList }) {
             className="w-full resize-none bg-transparent px-3.5 pt-2.5 pb-1 text-sm leading-6 text-fahh-text placeholder:text-fahh-muted focus:outline-none focus-visible:outline-none disabled:opacity-60"
           />
           <div className="flex items-center gap-2 px-2.5 pb-2.5 flex-wrap">
+            <MicButton c={c} />
             <ModeSwitch />
             <span className="[&_select]:!w-[168px] [&_select]:!text-[11px] [&_input]:!w-[168px] [&_input]:!text-[11px]">
               <ModelPicker id="agent-mode-model" value={store.settings.model} onChange={(model) => store.updateSettings({ model })} list={models} compact />

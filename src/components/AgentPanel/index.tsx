@@ -30,7 +30,7 @@ import {
 } from "../../lib/agent";
 import { modelField, ModelPicker, useModelList } from "../ModelPicker";
 import { useAgentStore } from "../../store/agentStore";
-import { BypassPill, ComposerExtras, ComposerInput, ModeSwitch, useComposer } from "./composer";
+import { BypassPill, ComposerExtras, ComposerInput, MicButton, ModeSwitch, useComposer } from "./composer";
 import { Transcript } from "./Transcript";
 
 /** One-click prompts above the input. A prompt starting with "/" runs as that slash command. */
@@ -187,6 +187,15 @@ export function Settings({ models, reload, onDone }: { models: ModelList; reload
         </label>
         <ModelPicker id="agent-fast-model" value={settings.fastModel} onChange={(fastModel) => updateSettings({ fastModel })} list={models} optional />
       </div>
+      <div>
+        <label htmlFor="agent-stt-model" className={label}>
+          Speech-to-text model <span className="opacity-70">· optional, for the mic button</span>
+        </label>
+        <ModelPicker id="agent-stt-model" value={settings.sttModel} onChange={(sttModel) => updateSettings({ sttModel })} list={models} optional />
+        <p className="mt-0.5 text-[11px] text-fahh-muted opacity-80">
+          A Whisper-compatible model on {providerName}; “Same as main model” uses the default ({`whisper-1`}).
+        </p>
+      </div>
       {preset && !showsBaseUrl(settings.provider) && (
         <details className="text-[11px] text-fahh-muted" data-testid="edit-endpoint">
           <summary className="cursor-pointer select-none hover:text-fahh-text">
@@ -273,7 +282,8 @@ export function AgentPanel({ onClose }: { onClose?: () => void }) {
           c={c}
           className="w-full resize-none bg-fahh-bg border border-fahh-surface rounded px-2 py-1 text-xs text-fahh-text placeholder:text-fahh-muted focus:outline-none focus:border-fahh-accent disabled:opacity-60"
         />
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          <MicButton c={c} />
           {status === "running" ? (
             <>
               <button

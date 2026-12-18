@@ -4,10 +4,11 @@
  * and steer; each host lays the box out its own way.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ListPlus, ShieldAlert, Trash2, X } from "lucide-react";
+import { ListPlus, Mic, ShieldAlert, Square, Trash2, X } from "lucide-react";
 
 import { calculateContextTokens } from "../../lib/tokenEstimator";
 import { filterSlash, groupSlash, insertion, menuQuery, type SlashDef } from "../../lib/slash";
+import { useDictation } from "../../hooks/useDictation";
 import type { AgentMode } from "../../lib/types";
 import { useAgentStore } from "../../store/agentStore";
 import { useEditorStore } from "../../store/editorStore";
@@ -307,5 +308,47 @@ export function ComposerInput({ c, className, rows = 3 }: { c: Composer; classNa
         className={className}
       />
     </div>
+  );
+}
+
+/** The mic button: press to record, press again to transcribe into the prompt box. */
+export function MicButton({ c }: { c: Composer }) {
+  const dictation = useDictation((text) => {
+    const at = c.input.length && !/\s$/.test(c.input) ? `${c.input} ` : c.input;
+    c.setText(`${at}${text}`);
+    c.inputRef.current?.focus();
+  });
+  const { state, start, stop, reset } = dictation;
+  const phase = state.phase;
+  const busy = phase === "transcribing";
+  const cls = "p-1.5 rounded-md text-fahh-muted hover:text-fahh-text disabled:opacity-40";
+  if (phase === "error") {
+    return (
+      <span className="inline-flex items-center gap-1 min-w-0 max-w-[260px]" role="alert">
+        <span className="text-[10px] leading-tight text-fahh-error truncate" title={state.msg}>{state.msg}</span>
+        <button type="button" onClick={reset} aria-label="Dismiss the microphone error" title="Dismiss" className="p-0.5 shrink-0 text-fahh-muted hover:text-fahh-text">
+          <X size={11} aria-hidden="true" />
+        </button>
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={phase === "recording" ? stop : start}
+      disabled={busy}
+      aria-label={phase === "recording" ? "Stop recording and transcribe" : "Dictate into the prompt box"}
+      aria-pressed={phase === "recording"}
+      title={
+        phase === "recording"
+          ? "Recording… press again to transcribe into the prompt box"
+          : busy
+            ? "Transcribing…"
+            : "Dictate: press to record, press again to put the words in the prompt box"
+      }
+      className={`${cls} ${phase === "recording" ? "text-fahh-error hover:text-fahh-error" : ""}`}
+    >
+      {phase === "recording" ? <Square size={13} aria-hidden="true" /> : <Mic size={13} aria-hidden="true" />}
+    </button>
   );
 }

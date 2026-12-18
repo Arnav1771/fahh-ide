@@ -184,8 +184,8 @@ fn stream_error_text(e: &Value) -> String {
 // ─── HTTP plumbing ────────────────────────────────────────────────────────────
 
 /// One client for every request (connection reuse), with a connect timeout so an unreachable
-/// endpoint fails instead of hanging the turn.
-fn http() -> &'static reqwest::Client {
+/// endpoint fails instead of hanging the turn. Shared with the other agent modules (stt.rs).
+pub(crate) fn http() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(20)).build().unwrap_or_else(|_| reqwest::Client::new()))
 }

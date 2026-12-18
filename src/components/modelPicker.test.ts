@@ -17,9 +17,9 @@ describe("one model picker everywhere", () => {
     expect(strays).toEqual([]);
   });
 
-  it("is used by settings (Model, Fast model), the panel header and the Welcome step", () => {
+  it("is used by settings (Model, Fast model, Speech-to-text), the panel header and the Welcome step", () => {
     const uses = (f: string) => tsx.find(([p]) => p === f)?.[1].match(/<ModelPicker\b/g)?.length ?? 0;
-    expect(uses("components/AgentPanel/index.tsx")).toBe(3);
+    expect(uses("components/AgentPanel/index.tsx")).toBe(4);
     expect(uses("components/Welcome/index.tsx")).toBe(1);
   });
 

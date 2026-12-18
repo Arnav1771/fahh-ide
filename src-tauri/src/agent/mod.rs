@@ -15,6 +15,7 @@ pub mod provider;
 pub mod runner;
 pub mod skills;
 pub mod slash;
+pub mod stt;
 pub mod store;
 pub mod tools;
 
@@ -643,4 +644,11 @@ pub fn agent_generate_stop(id: String) {
     if let Some(c) = GENERATIONS.lock().unwrap().get(&id) {
         c.store(true, Ordering::Relaxed);
     }
+}
+
+/// One recording in (base64), its transcript out. No session, nothing stored: the browser
+/// records audio for the mic button and this turns it into text for the prompt box.
+#[tauri::command]
+pub async fn agent_transcribe(provider: ProviderConfig, audio_b64: String, mime: String, prompt: Option<String>) -> Result<String, String> {
+    stt::transcribe(&provider, &audio_b64, &mime, prompt.as_deref()).await
 }

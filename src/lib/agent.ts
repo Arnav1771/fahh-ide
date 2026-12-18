@@ -56,6 +56,10 @@ export const agentSkills = (workspace: string) => invoke<SkillsReport>("agent_sk
 export const agentGenerate = (id: string, provider: AgentProviderConfig, system: string, prompt: string) =>
   invoke<string>("agent_generate", { id, provider, system, prompt });
 export const agentGenerateStop = (id: string) => invoke<void>("agent_generate_stop", { id });
+
+/** One recorded take in (base64), its transcript out — the mic button's backend (agent/stt.rs). */
+export const agentTranscribe = (provider: AgentProviderConfig, audioB64: string, mime: string, prompt?: string) =>
+  invoke<string>("agent_transcribe", { provider, audioB64, mime, prompt: prompt ?? null });
 export const listenGenerate = (cb: (e: { id: string; text: string }) => void): Promise<UnlistenFn> =>
   listen<{ id: string; text: string }>("agent://generate", (e) => cb(e.payload));
 
@@ -203,6 +207,9 @@ export interface CustomEndpoint {
 export const endpointOf = (s: Pick<AgentSettings, "provider" | "endpoints">): CustomEndpoint | undefined =>
   s.provider.startsWith("ep:") ? s.endpoints.find((e) => `ep:${e.id}` === s.provider) : undefined;
 
+/** The saved or default speech-to-text model: the mic button's target on this provider. */
+export const sttModelOf = (s: Pick<AgentSettings, "sttModel">): string => s.sttModel.trim() || "whisper-1";
+
 export interface AgentSettings {
   provider: string;
   baseUrl: string;
@@ -211,6 +218,8 @@ export interface AgentSettings {
   mode: AgentMode;
   /** The fast model: /fast, and the Smart-mode judge. Empty = use the main model. */
   fastModel: string;
+  /** The mic button's speech-to-text model. Empty = the provider's default ("whisper-1"). */
+  sttModel: string;
   /** Folders added with /add-dir. */
   extraDirs: string[];
   /** The user's own endpoints. */
@@ -224,6 +233,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   apiKey: "",
   mode: "ask",
   fastModel: "",
+  sttModel: "",
   extraDirs: [],
   endpoints: [],
 };
@@ -259,13 +269,14 @@ export function parseAgentSettings(raw: string | null, legacy: string | null = n
       apiKey: str(cur.apiKey, ""),
       mode: MODES.includes(cur.mode as AgentMode) ? (cur.mode as AgentMode) : "ask",
       fastModel: str(cur.fastModel, ""),
+      sttModel: str(cur.sttModel, ""),
       extraDirs: Array.isArray(cur.extraDirs) ? cur.extraDirs.filter((d): d is string => typeof d === "string") : [],
       endpoints,
     };
   }
   const old = read(legacy);
   if (old && typeof old.baseUrl === "string" && old.baseUrl) {
-    return { provider: "custom", baseUrl: old.baseUrl, model: str(old.model, ""), apiKey: str(old.apiKey, ""), mode: "ask", fastModel: "", extraDirs: [], endpoints: [] };
+    return { provider: "custom", baseUrl: old.baseUrl, model: str(old.model, ""), apiKey: str(old.apiKey, ""), mode: "ask", fastModel: "", sttModel: "", extraDirs: [], endpoints: [] };
   }
   return { ...DEFAULT_AGENT_SETTINGS };
 }
@@ -291,4 +302,13 @@ export function toProviderConfig(s: AgentSettings, modelOverride?: string): Agen
 /** The Smart-mode judge: the fast model when one is set, else the backend falls back to the main model. */
 export function toJudgeConfig(s: AgentSettings): AgentProviderConfig | null {
   return s.fastModel.trim() ? toProviderConfig(s, s.fastModel) : null;
+}
+
+/**
+ * The mic button's provider config: the same endpoint and key as chat, but pointed at the
+ * STT model (`whisper-1` unless one is picked). Unlike chat it works without a chat model
+ * chosen, so an STT-only server (just a Whisper deployment) still gets voice input.
+ */
+export function toSttConfig(s: AgentSettings, model = sttModelOf(s)): AgentProviderConfig {
+  return { ...toProviderConfig(s, model) };
 }
